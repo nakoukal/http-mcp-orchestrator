@@ -3,6 +3,18 @@
 
 echo "===== Test Inteligentního MCP Orchestrátoru ====="
 
+# Vytvoření logs složky
+mkdir -p logs
+
+# Definice log souborů
+GATEWAY_LOG="logs/test_gateway.log"
+TEST_LOG="logs/test_orchestrator.log"
+
+# Přesměrování výstupu do log souborů
+exec > >(tee -a "$TEST_LOG") 2>&1
+
+echo "$(date): Zahájení testu inteligentního MCP orchestrátoru" >> "$TEST_LOG"
+
 # Funkce pro čekání na spuštění služby
 wait_for_service() {
     local url=$1

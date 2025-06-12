@@ -47,9 +47,25 @@ import yaml
 # === KONFIGURACE ===
 load_dotenv()
 
+# Vytvoření logs složky pokud neexistuje
+os.makedirs("logs", exist_ok=True)
+
+# Konfigurace logování s rotací souborů
+from logging.handlers import RotatingFileHandler
+
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[
+        # File handler s rotací
+        RotatingFileHandler(
+            "logs/gateway.log", 
+            maxBytes=10*1024*1024,  # 10MB
+            backupCount=5
+        ),
+        # Console handler
+        logging.StreamHandler()
+    ]
 )
 logger = logging.getLogger(__name__)
 
@@ -735,7 +751,7 @@ async def intelligent_query(request: QueryRequest):
 
 if __name__ == "__main__":
     uvicorn.run(
-        "intelligent_orchestrator:app",
+        "gateway:app",
         host="0.0.0.0",
         port=8090,  # Jiný port než starý gateway
         reload=False,
