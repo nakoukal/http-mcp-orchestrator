@@ -1,24 +1,31 @@
-# MCP Gateway - Inteligentní Orchestrátor
+# DWH Assistant - Asistent pro Datový Sklad
 
-Inteligentní gateway pro orchestraci Model Context Protocol (MCP) serverů s AI-powered routingem.
+Inteligentní asistent pro dohledávky v datovém skladu (DWH) s integrací MCP protokolu, Redmine API, SMTP a MySQL databáze.
 
-## 🏗️ Architektura podle MCP standardu
+## 🏗️ Architektura DWH Assistanta
 
 ```
-Client → Intelligent Gateway (AI Agent) → Pure MCP Servers
+Client → DWH Assistant (AI Agent) → MCP Qdrant Server → Qdrant DB
+                    ↓
+                MySQL/Redmine/SMTP
 ```
 
-**Separace zodpovědností:**
-- **Gateway (`gateway.py`)**: Inteligentní AI agent pro routing a orchestraci
-- **MCP Servery**: Čisté MCP servery implementující tools, resources a prompts
-- **Komunikace**: Standard MCP přes stdio protocol
+**Komponenty:**
+- **DWH Assistant (`gateway.py`)**: Hlavní AI asistent pro zpracování dotazů
+- **MCP Qdrant Server**: Externí MCP server pro vektorové vyhledávání
+- **Databázové integrace**: MySQL, Redmine API, SMTP pro pokročilé funkce
+- **Komunikace**: MCP protokol přes HTTP endpoint
 
 ## 🚀 Funkce
 
-### Inteligentní Gateway
-- ✅ AI-powered výběr MCP serverů podle dotazu  
-- ✅ Automatické připojení přes MCP stdio protocol
-- ✅ Paralelní zpracování více serverů současně
+### DWH Assistant
+- ✅ Vektorové vyhledávání v Qdrant databázi přes MCP protokol
+- ✅ Lokální generování embeddings (Cohere multilingual-v3)
+- ✅ Inteligentní zpracování dotazů v češtině
+- ✅ Integrace s externím MCP Qdrant serverem
+- 🔄 MySQL formuláře pro zadávání dohledávek
+- 🔄 Redmine API pro vytváření úkolů
+- 🔄 SMTP notifikace pro dokončené úkoly
 - ✅ Strukturované orchestration metadata
 - ✅ Fallback heuristiky pro offline použití
 

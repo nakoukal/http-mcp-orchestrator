@@ -5,13 +5,13 @@ echo "=========================================="
 echo "  CTR DWH Test - Core Trace Reporting"
 echo "=========================================="
 
-# Kontrola Gateway
-echo "🔍 Kontroluji dostupnost MCP Gateway..."
+# Kontrola DWH Assistant
+echo "🔍 Kontroluji dostupnost DWH Assistant..."
 if ! curl -s "http://localhost:8090/" > /dev/null; then
-    echo "❌ MCP Gateway není dostupný na portu 8090!"
+    echo "❌ DWH Assistant není dostupný na portu 8090!"
     exit 1
 fi
-echo "✅ MCP Gateway je dostupný!"
+echo "✅ DWH Assistant je dostupný!"
 
 # Test 1: Informace o DWH kolekci
 echo ""

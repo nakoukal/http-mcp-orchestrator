@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """
-Inteligentní MCP Orchestrátor podle MCP standardu
-=================================================
+DWH Assistant - Asistent pro Datový Sklad
+==========================================
 
-Tento orchestrátor je AI agent který:
-1. Rozhoduje, které MCP servery použít
-2. Orchestruje volání na více serverů současně  
-3. Využívá všechny MCP primitives (tools, resources, prompts, sampling)
-4. Poskytuje inteligentní routing a kompozici odpovědí
+Tento asistent je AI agent který:
+1. Zpracovává dotazy k datovému skladu (DWH)
+2. Komunikuje s externím MCP Qdrant serverem pro vektorové vyhledávání
+3. Poskytuje inteligentní odpovědi v češtině
+4. Integruje se s MySQL, Redmine API a SMTP pro pokročilé funkce
 
-Architektura podle MCP standardu:
-- MCP servery: jednoúčelové, poskytují tools/resources/prompts
-- Orchestrátor: inteligentní agent který rozhoduje a orchestruje
+Architektura DWH Assistanta:
+- MCP Qdrant server: externí server pro vektorové vyhledávání
+- DWH Assistant: hlavní AI agent pro zpracování dotazů
+- Databázové integrace: MySQL, Redmine, SMTP (budoucí implementace)
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ logging.basicConfig(
     handlers=[
         # File handler s rotací
         RotatingFileHandler(
-            "logs/gateway.log", 
+            "logs/dwh_assistant.log", 
             maxBytes=10*1024*1024,  # 10MB
             backupCount=5
         ),

@@ -11,7 +11,7 @@ import sys
 import os
 
 # Přidáme cestu pro import
-sys.path.append('/home/ubuntu/develop/mcp-server')
+sys.path.append('/home/ubuntu/develop/dwh-assistant')
 
 # Explicitně nastavíme správnou URL
 os.environ['QDRANT_MCP_URL'] = 'http://localhost:8083/mcp/'

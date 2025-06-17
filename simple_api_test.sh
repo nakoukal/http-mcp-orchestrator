@@ -2,15 +2,15 @@
 # Jednoduchý test API s čitelným výstupem
 
 echo "=========================================="
-echo "  MCP Gateway API - Praktické příklady"
+echo "  DWH Assistant API - Praktické příklady"
 echo "=========================================="
 
 # Test dostupnosti
-echo "🔍 Testování dostupnosti Gateway..."
+echo "🔍 Testování dostupnosti DWH Assistant..."
 if curl -s http://localhost:8090/ > /dev/null; then
-    echo "✅ Gateway je dostupný!"
+    echo "✅ DWH Assistant je dostupný!"
 else
-    echo "❌ Gateway není dostupný!"
+    echo "❌ DWH Assistant není dostupný!"
     exit 1
 fi
 

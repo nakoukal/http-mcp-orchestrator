@@ -1,19 +1,19 @@
 #!/bin/bash
-# Skript pro spuštění MCP Gateway s logováním
+# Skript pro spuštění DWH Assistant s logováním
 
-echo "Spouštím MCP Gateway..."
-echo "====================="
+echo "Spouštím DWH Assistant..."
+echo "========================"
 
 # Vytvoření logs složky
 mkdir -p logs
 
 # Definice log souboru
-GATEWAY_LOG="logs/gateway_production.log"
+GATEWAY_LOG="logs/dwh_assistant_production.log"
 
-echo "$(date): Spouštění MCP Gateway v produkčním režimu" >> "$GATEWAY_LOG"
+echo "$(date): Spouštění DWH Assistant v produkčním režimu" >> "$GATEWAY_LOG"
 
-# Spuštění gateway s logováním
-echo "Gateway se spouští - logy se ukládají do $GATEWAY_LOG"
+# Spuštění assistant s logováním
+echo "DWH Assistant se spouští - logy se ukládají do $GATEWAY_LOG"
 echo "Pro ukončení použijte Ctrl+C"
 echo ""
 

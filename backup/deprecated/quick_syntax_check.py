@@ -7,7 +7,7 @@ import sys
 import os
 
 # Add project path
-sys.path.insert(0, '/home/ubuntu/develop/mcp-server')
+sys.path.insert(0, '/home/ubuntu/develop/dwh-assistant')
 
 def test_imports():
     """Test všech importů"""

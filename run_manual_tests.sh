@@ -1,8 +1,8 @@
 #!/bin/bash
-# Skript pro spuštění gateway a provedení manuálních testů
+# Skript pro spuštění DWH Assistant a provedení manuálních testů
 
-echo "Spouštím MCP Gateway a provádím manuální testy..."
-echo "------------------------------------------------"
+echo "Spouštím DWH Assistant a provádím manuální testy..."
+echo "--------------------------------------------------"
 
 # Cesta k Python interpreteru ve virtuálním prostředí
 PYTHON_BIN="$PWD/myenv/bin/python"
@@ -14,8 +14,8 @@ if [ ! -f "$PYTHON_BIN" ]; then
     exit 1
 fi
 
-# Spuštění gateway na pozadí
-echo "Spouštím MCP Gateway na pozadí..."
+# Spuštění DWH Assistant na pozadí
+echo "Spouštím DWH Assistant na pozadí..."
 $PYTHON_BIN gateway.py &
 GATEWAY_PID=$!
 

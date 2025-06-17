@@ -1,8 +1,8 @@
 #!/bin/bash
 # Skript pro spuštění všech testů
 
-echo "Spouštím testy pro MCP Gateway a servery..."
-echo "-------------------------------------------"
+echo "Spouštím testy pro DWH Assistant..."
+echo "-----------------------------------"
 
 # Kontrola, zda je nainstalován pytest
 if ! command -v pytest &> /dev/null; then
@@ -13,5 +13,5 @@ fi
 # Spuštění testů
 pytest -xvs tests/
 
-echo "-------------------------------------------"
+echo "-----------------------------------"
 echo "Všechny testy dokončeny."
