@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Čistý Qdrant MCP Server podle MCP standardu
-===========================================
+Clean Qdrant MCP Server following MCP standard
+===============================================
 
-Tento server poskytuje pouze Qdrant-specifické funkcionality jako MCP primitives:
-- Tools: pro vyhledávání a operace s vektory
-- Resources: pro přístup k datům v kolekcích
-- Prompts: pro template vyhledávacích dotazů
+This server provides only Qdrant-specific functionalities as MCP primitives:
+- Tools: for vector search and operations
+- Resources: for accessing data in collections
+- Prompts: for search query templates
 
-Bez PydanticAI agenta - ten je nyní v orchestrátoru!
+Without PydanticAI agent - that's now in the orchestrator!
 """
 
 from __future__ import annotations
@@ -21,13 +21,13 @@ from dataclasses import dataclass
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 
-# MCP Server komponenty  
+# MCP Server components  
 from mcp.server.fastmcp import FastMCP
 import httpx
 from qdrant_client import AsyncQdrantClient
 from dotenv import load_dotenv
 
-# === KONFIGURACE ===
+# === CONFIGURATION ===
 load_dotenv()
 
 qdrant_url = os.getenv('QDRANT_URL')
@@ -42,21 +42,21 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 if not qdrant_url:
-    logger.error("Chybí QDRANT_URL v .env souboru")
+    logger.error("Missing QDRANT_URL in .env file")
     sys.exit(1)
 
 # === LIFESPAN CONTEXT ===
 @dataclass
 class QdrantContext:
-    """Kontext pro Qdrant MCP server"""
+    """Context for Qdrant MCP server"""
     qdrant_client: AsyncQdrantClient
 
 @asynccontextmanager
 async def qdrant_lifespan(server: FastMCP) -> AsyncIterator[QdrantContext]:
-    """Správa životního cyklu Qdrant serveru"""
-    logger.info("Inicializuji Qdrant MCP server...")
+    """Qdrant server lifecycle management"""
+    logger.info("Initializing Qdrant MCP server...")
     
-    # Připojení k Qdrantu
+    # Connect to Qdrant
     qdrant_client = AsyncQdrantClient(
         url=qdrant_url, 
         api_key=qdrant_api_key, 
@@ -64,21 +64,21 @@ async def qdrant_lifespan(server: FastMCP) -> AsyncIterator[QdrantContext]:
     )
     
     try:
-        # Test připojení
+        # Test connection
         await qdrant_client.get_collections()
-        logger.info("Připojení k Qdrantu úspěšné")
+        logger.info("Qdrant connection successful")
         
         context = QdrantContext(qdrant_client=qdrant_client)
         yield context
         
     except Exception as e:
-        logger.error(f"Chyba při připojování k Qdrantu: {e}")
+        logger.error(f"Error connecting to Qdrant: {e}")
         raise
     finally:
-        logger.info("Ukončuji Qdrant klienta...")
+        logger.info("Closing Qdrant client...")
         await qdrant_client.close()
 
-# Inicializace MCP serveru
+# Initialize MCP server
 server = FastMCP(name='QdrantMCPServer', lifespan=qdrant_lifespan)
 
 # === MCP TOOLS ===
@@ -92,27 +92,27 @@ async def search_vectors(
     filters: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """
-    Vyhledání vektorů v Qdrant kolekci podle podobnosti.
+    Search for vectors in Qdrant collection by similarity.
     
     Args:
-        collection_name: Název kolekce v Qdrant
-        query_vector: Vektor pro vyhledávání (embeddings)
-        limit: Maximální počet výsledků (default: 10)
-        score_threshold: Minimální score pro filtrování (optional)
-        filters: Dodatečné filtry pro vyhledávání (optional)
+        collection_name: Name of the collection in Qdrant
+        query_vector: Vector for search (embeddings)
+        limit: Maximum number of results (default: 10)
+        score_threshold: Minimum score for filtering (optional)
+        filters: Additional filters for search (optional)
     
     Returns:
-        Dictionary s výsledky vyhledávání
+        Dictionary with search results
     """
     ctx = server.get_context()
     qdrant_client = ctx.request_context.lifespan_context.qdrant_client
     
     try:
-        # Sestavení filtru (pokud je zadán)
+        # Build filter (if specified)
         qdrant_filter = None
         if filters:
             from qdrant_client.models import Filter, FieldCondition, Range, MatchValue
-            # Jednoduchá implementace filtrů - lze rozšířit
+            # Simple filter implementation - can be extended
             filter_conditions = []
             for key, value in filters.items():
                 if isinstance(value, str):
@@ -127,7 +127,7 @@ async def search_vectors(
             if filter_conditions:
                 qdrant_filter = Filter(must=filter_conditions)
         
-        # Vyhledávání
+        # Search
         search_result = await qdrant_client.search(
             collection_name=collection_name,
             query_vector=query_vector,
@@ -138,7 +138,7 @@ async def search_vectors(
             with_vectors=False
         )
         
-        # Formátování výsledků
+        # Format results
         results = []
         for point in search_result:
             results.append({
@@ -159,8 +159,8 @@ async def search_vectors(
         }
         
     except Exception as e:
-        logger.error(f"Chyba při vyhledávání v kolekci {collection_name}: {e}")
-        raise Exception(f"Vyhledávání selhalo: {str(e)}")
+        logger.error(f"Error searching in collection {collection_name}: {e}")
+        raise Exception(f"Search failed: {str(e)}")
 
 @server.tool()
 async def search_text(
@@ -170,40 +170,40 @@ async def search_text(
     score_threshold: float = 0.7
 ) -> Dict[str, Any]:
     """
-    Vyhledává podobné vektory podle textového dotazu (vyžaduje embedding model).
-    POZNÁMKA: Toto je placeholder - v produkci by měl orchestrátor generovat embeddings.
+    Search for similar vectors based on text query (requires embedding model).
+    NOTE: This is a placeholder - in production the orchestrator should generate embeddings.
     
     Args:
-        collection_name: Název Qdrant kolekce
-        query_text: Text dotazu pro vyhledávání
-        limit: Maximální počet výsledků 
-        score_threshold: Minimální skóre podobnosti
+        collection_name: Name of Qdrant collection
+        query_text: Text query for search
+        limit: Maximum number of results 
+        score_threshold: Minimum similarity score
         
     Returns:
-        Slovník s výsledky vyhledávání nebo chybou
+        Dictionary with search results or error
     """
-    logger.info(f"Text search dotaz v kolekci '{collection_name}': '{query_text}'")
+    logger.info(f"Text search query in collection '{collection_name}': '{query_text}'")
     
-    # Tento tool je placeholder - orchestrátor by měl:
-    # 1. Převést query_text na embedding pomocí embedding modelu
-    # 2. Zavolat search_vectors s výsledným vektorem
+    # This tool is a placeholder - the orchestrator should:
+    # 1. Convert query_text to embedding using embedding model
+    # 2. Call search_vectors with the resulting vector
     
     return {
-        "error": "Text search vyžaduje orchestrátor s embedding modelem. Použijte search_vectors s příslušným embedding vektorem.",
+        "error": "Text search requires orchestrator with embedding model. Use search_vectors with appropriate embedding vector.",
         "collection": collection_name,
         "query": query_text,
-        "suggestion": "Orchestrátor by měl převést text na embedding a zavolat search_vectors tool."
+        "suggestion": "Orchestrator should convert text to embedding and call search_vectors tool."
     }
 
 @server.tool() 
 async def list_collections() -> Dict[str, Any]:
     """
-    Vrátí seznam všech dostupných Qdrant kolekcí.
+    Returns a list of all available Qdrant collections.
     
     Returns:
-        Slovník se seznamem kolekcí a jejich metadata
+        Dictionary with list of collections and their metadata
     """
-    logger.info("Získávám seznam Qdrant kolekcí")
+    logger.info("Getting list of Qdrant collections")
     
     ctx = server.get_context()
     qdrant_client = ctx.request_context.lifespan_context.qdrant_client
@@ -213,11 +213,11 @@ async def list_collections() -> Dict[str, Any]:
         
         collections_info = []
         for collection in collections_response.collections:
-            # CollectionDescription má pouze atribut 'name'
-            # Pro další informace je potřeba volat get_collection() pro každou kolekci
+            # CollectionDescription only has 'name' attribute
+            # For additional info, need to call get_collection() for each collection
             collection_data = {"name": collection.name}
             
-            # Pokusíme se získat základní informace o kolekci
+            # Try to get basic collection information
             try:
                 collection_detail = await qdrant_client.get_collection(collection.name)
                 collection_data.update({
@@ -226,7 +226,7 @@ async def list_collections() -> Dict[str, Any]:
                     "points_count": collection_detail.points_count or 0
                 })
             except Exception as detail_error:
-                logger.warning(f"Nepodařilo se získat detaily pro kolekci {collection.name}: {detail_error}")
+                logger.warning(f"Failed to get details for collection {collection.name}: {detail_error}")
                 collection_data.update({
                     "vectors_count": "unknown",
                     "indexed_vectors_count": "unknown",
@@ -241,21 +241,21 @@ async def list_collections() -> Dict[str, Any]:
         }
         
     except Exception as e:
-        logger.error(f"Chyba při získávání kolekcí: {e}")
-        raise Exception(f"Získání kolekcí selhalo: {str(e)}")
+        logger.error(f"Error getting collections: {e}")
+        raise Exception(f"Getting collections failed: {str(e)}")
 
 @server.tool()
 async def get_collection_info(collection_name: str) -> Dict[str, Any]:
     """
-    Získá detailní informace o konkrétní Qdrant kolekci.
+    Get detailed information about a specific Qdrant collection.
     
     Args:
-        collection_name: Název kolekce
+        collection_name: Name of the collection
         
     Returns:
-        Detailní informace o kolekci
+        Detailed collection information
     """
-    logger.info(f"Získávám informace o kolekci '{collection_name}'")
+    logger.info(f"Getting information about collection '{collection_name}'")
     
     ctx = server.get_context() 
     qdrant_client = ctx.request_context.lifespan_context.qdrant_client
@@ -263,7 +263,7 @@ async def get_collection_info(collection_name: str) -> Dict[str, Any]:
     try:
         collection_info = await qdrant_client.get_collection(collection_name)
         
-        # Získání některých bodů pro analýzu struktury
+        # Get some points for structure analysis
         try:
             sample_points = await qdrant_client.scroll(
                 collection_name=collection_name,
@@ -272,18 +272,18 @@ async def get_collection_info(collection_name: str) -> Dict[str, Any]:
                 with_vectors=False
             )
             
-            # Analýza struktury payload
+            # Analyze payload structure
             payload_keys = set()
-            if sample_points[0]:  # Pokud existují nějaké body
+            if sample_points[0]:  # If there are any points
                 for point in sample_points[0]:
                     if point.payload:
                         payload_keys.update(point.payload.keys())
         except Exception as e:
-            logger.warning(f"Nepodařilo se získat ukázkové body: {e}")
+            logger.warning(f"Failed to get sample points: {e}")
             sample_points = ([], None)
             payload_keys = set()
         
-        # Základní informace o kolekci
+        # Basic collection information
         result = {
             "name": collection_name,
             "vectors_count": collection_info.vectors_count or 0,
@@ -291,11 +291,11 @@ async def get_collection_info(collection_name: str) -> Dict[str, Any]:
             "points_count": collection_info.points_count or 0,
         }
         
-        # Status (pokud existuje)
+        # Status (if exists)
         if hasattr(collection_info, 'status') and collection_info.status:
             result["status"] = str(collection_info.status)
         
-        # Konfigurace (zjednodušená)
+        # Configuration (simplified)
         if hasattr(collection_info, 'config') and collection_info.config:
             result["config"] = {
                 "available": True
@@ -310,17 +310,17 @@ async def get_collection_info(collection_name: str) -> Dict[str, Any]:
         return result
         
     except Exception as e:
-        logger.error(f"Chyba při získávání info o kolekci: {e}")
-        raise Exception(f"Získání informací o kolekci selhalo: {str(e)}")
+        logger.error(f"Error getting collection info: {e}")
+        raise Exception(f"Getting collection information failed: {str(e)}")
 
 # === MCP RESOURCES ===
 
 @server.resource("qdrant://collections")
 async def collections_resource() -> str:
     """
-    Resource poskytující seznam všech kolekcí jako textová data.
+    Resource providing list of all collections as text data.
     """
-    logger.info("Poskytuju resource: seznam kolekcí")
+    logger.info("Providing resource: collections list")
     
     ctx = server.get_context()
     qdrant_client = ctx.request_context.lifespan_context.qdrant_client
@@ -328,27 +328,27 @@ async def collections_resource() -> str:
     try:
         collections = await qdrant_client.get_collections()
         
-        result = "Dostupné Qdrant kolekce:\n\n"
+        result = "Available Qdrant collections:\n\n"
         for collection in collections.collections:
             result += f"- {collection.name}\n"
             
         if not collections.collections:
-            result += "Žádné kolekce nenalezeny.\n"
+            result += "No collections found.\n"
             
         return result
         
     except Exception as e:
-        return f"Chyba při získávání kolekcí: {e}"
+        return f"Error getting collections: {e}"
 
 @server.resource("qdrant://collection/{collection_name}")
 async def collection_resource(collection_name: str) -> str:
     """
-    Resource poskytující detaily o konkrétní kolekci.
+    Resource providing details about a specific collection.
     
     Args:
-        collection_name: Název kolekce
+        collection_name: Name of the collection
     """
-    logger.info(f"Poskytuju resource: detaily kolekce '{collection_name}'")
+    logger.info(f"Providing resource: collection details '{collection_name}'")
     
     ctx = server.get_context()
     qdrant_client = ctx.request_context.lifespan_context.qdrant_client
@@ -356,19 +356,19 @@ async def collection_resource(collection_name: str) -> str:
     try:
         collection_info = await qdrant_client.get_collection(collection_name)
         
-        result = f"Informace o kolekci '{collection_name}':\n\n"
-        result += f"- Počet vektorů: {collection_info.vectors_count}\n"
+        result = f"Information about collection '{collection_name}':\n\n"
+        result += f"- Vector count: {collection_info.vectors_count}\n"
         result += f"- Status: {collection_info.status.value if collection_info.status else 'unknown'}\n"
         
         if collection_info.config.params:
-            result += f"- Velikost vektoru: {collection_info.config.params.size}\n"
+            result += f"- Vector size: {collection_info.config.params.size}\n"
             if collection_info.config.params.distance:
-                result += f"- Distance metrika: {collection_info.config.params.distance.value}\n"
+                result += f"- Distance metric: {collection_info.config.params.distance.value}\n"
                 
         return result
         
     except Exception as e:
-        return f"Chyba při získávání informací o kolekci '{collection_name}': {e}"
+        return f"Error getting information about collection '{collection_name}': {e}"
 
 # === MCP PROMPTS ===
 
@@ -379,12 +379,12 @@ def vector_search_prompt(
     limit: int = 10
 ) -> str:
     """
-    Prompt pro efektivní vyhledávání v Qdrant kolekci.
+    Prompt for efficient searching in Qdrant collection.
     
     Args:
-        collection_name: Název kolekce pro vyhledávání
-        search_query: Textový dotaz uživatele  
-        limit: Počet výsledků
+        collection_name: Name of collection for search
+        search_query: User's text query  
+        limit: Number of results
     """
     return f"""You are helping with vector search in Qdrant collection '{collection_name}'.
 
@@ -407,10 +407,10 @@ Please help the user find relevant information from the vector database."""
 @server.prompt()
 def collection_analysis_prompt(collection_name: str) -> str:
     """
-    Prompt pro analýzu struktury a obsahu Qdrant kolekce.
+    Prompt for analyzing Qdrant collection structure and content.
     
     Args:
-        collection_name: Název kolekce k analýze
+        collection_name: Name of collection to analyze
     """
     return f"""You are helping analyze the Qdrant collection '{collection_name}'.
 
@@ -433,7 +433,7 @@ Use the available tools:
 @server.prompt()
 def qdrant_help_prompt() -> str:
     """
-    Obecný help prompt pro práci s Qdrant MCP serverem.
+    General help prompt for working with Qdrant MCP server.
     """
     return """You are helping users work with Qdrant vector database through MCP (Model Context Protocol).
 
@@ -463,23 +463,23 @@ Common workflows:
 This is a pure MCP server - AI agent logic is handled by the orchestrator.
 Please ask what you'd like to do with the Qdrant database!"""
 
-# === HLAVNÍ SPUŠTĚNÍ ===
+# === MAIN EXECUTION ===
 
 if __name__ == '__main__':
-    logger.info("Spouštím čistý Qdrant MCP server...")
+    logger.info("Starting clean Qdrant MCP server...")
     
-    # Signal handling pro korektní ukončení
+    # Signal handling for proper shutdown
     def handle_signal(sig, frame):
-        logger.info(f"Přijat signál {sig}. Ukončuji server...")
+        logger.info(f"Received signal {sig}. Shutting down server...")
         sys.exit(0)
     
     signal.signal(signal.SIGINT, handle_signal)
     signal.signal(signal.SIGTERM, handle_signal)
     
     try:
-        server.run()  # Spuštění MCP serveru přes stdio
+        server.run()  # Start MCP server via stdio
     except Exception as e:
-        logger.error(f"Chyba při spuštění serveru: {e}")
+        logger.error(f"Error starting server: {e}")
         sys.exit(1)
     finally:
-        logger.info("Qdrant MCP server ukončen")
+        logger.info("Qdrant MCP server terminated")

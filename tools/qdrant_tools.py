@@ -1,7 +1,7 @@
 # tools/qdrant_tools.py
 """
-Qdrant tool pro MCP orchestrátor
-Komunikuje s externím Qdrant MCP serverem na localhost:8083 pomocí MCP protokolu
+Qdrant tool for MCP orchestrator
+Communicates with external Qdrant MCP server on localhost:8083 using MCP protocol
 """
 
 import logging
@@ -11,23 +11,23 @@ import os
 from typing import List, Dict, Any
 from pydantic import Field
 from dotenv import load_dotenv
-# Importujeme server pro registraci toolů
+# Import server for tool registration
 from servers.qdrant_server import server
 
-# Načtení .env souboru
+# Load .env file
 load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# Konfigurace MCP Qdrant serveru
-QDRANT_MCP_URL = os.getenv('QDRANT_MCP_URL', 'http://localhost:8083/mcp/')  # Plná URL s endpointem
+# MCP Qdrant server configuration
+QDRANT_MCP_URL = os.getenv('QDRANT_MCP_URL', 'http://localhost:8083/mcp/')  # Full URL with endpoint
 EMBEDDING_MODEL = os.getenv('EMBEDDING_MODEL', 'cohere.embed-multilingual-v3')
 EMBEDDING_API_URL = os.getenv('OPENAI_BASE_URL', 'https://ai-gateway.vitesco.io/v1')
 EMBEDDING_API_KEY = os.getenv('OPENAI_API_KEY')
 
 debug_mode = os.getenv('DEBUG_MODE', 'false').lower() == 'true'
 
-# Debug výstup konfigurace
+# Debug output of configuration
 if debug_mode:
     logger.debug(f"🔧 QDRANT_MCP_URL: {QDRANT_MCP_URL}")
     logger.debug(f"🔧 EMBEDDING_MODEL: {EMBEDDING_MODEL}")
@@ -35,22 +35,22 @@ if debug_mode:
 
 async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Volá tool na externím Qdrant MCP serveru pomocí MCP protokolu.
-    Implementuje správný MCP workflow: initialize → initialized → tools/call
+    Calls tool on external Qdrant MCP server using MCP protocol.
+    Implements proper MCP workflow: initialize → initialized → tools/call
     
     Args:
-        tool_name: Název toolu (např. 'search_vectors', 'list_collections')
-        arguments: Argumenty pro tool
+        tool_name: Tool name (e.g. 'search_vectors', 'list_collections')
+        arguments: Arguments for the tool
     
     Returns:
-        Výsledek z MCP serveru
+        Result from MCP server
     """
-    logger.debug(f"📤 Volám MCP tool '{tool_name}' na {QDRANT_MCP_URL}")
-    logger.debug(f"📋 Argumenty: {json.dumps(arguments, indent=2)}")
+    logger.debug(f"📤 Calling MCP tool '{tool_name}' on {QDRANT_MCP_URL}")
+    logger.debug(f"📋 Arguments: {json.dumps(arguments, indent=2)}")
     
     async with aiohttp.ClientSession() as session:
         try:
-            # KROK 1: Initialize MCP session
+            # STEP 1: Initialize MCP session
             init_request = {
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -80,15 +80,15 @@ async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Di
                     logger.error(f"❌ Initialize failed {response.status}: {error_text}")
                     raise Exception(f"MCP initialize failed: {response.status}")
                 
-                # Získat session ID z headers
+                # Get session ID from headers
                 session_id = response.headers.get('Mcp-Session-Id')
                 if not session_id:
-                    logger.warning("⚠️ Žádný session ID v response")
+                    logger.warning("⚠️ No session ID in response")
                 else:
                     logger.debug(f"✅ Session ID: {session_id}")
                     headers["Mcp-Session-Id"] = session_id
                 
-                # Parse SSE response pro initialize result
+                # Parse SSE response for initialize result
                 content = await response.read()
                 for line in content.decode('utf-8').split('\n'):
                     if line.startswith('data: '):
@@ -96,7 +96,7 @@ async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Di
                         logger.debug(f"✅ Initialize result: {init_result}")
                         break
             
-            # KROK 2: Send initialized notification
+            # STEP 2: Send initialized notification
             notif_request = {"jsonrpc": "2.0", "method": "notifications/initialized"}
             async with session.post(
                 QDRANT_MCP_URL,
@@ -107,7 +107,7 @@ async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Di
                 if response.status != 200:
                     logger.warning(f"⚠️ Initialized notification failed: {response.status}")
             
-            # KROK 3: Call actual tool
+            # STEP 3: Call actual tool
             tool_request = {
                 "jsonrpc": "2.0",
                 "id": 2,
@@ -134,7 +134,7 @@ async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Di
                             logger.debug(f"✅ Tool response: {json.dumps(result, indent=2)}")
                             
                             if 'result' in result:
-                                # Zkontroluj, zda není error v result struktuře
+                                # Check if there's an error in result structure
                                 if result['result'].get('isError', False):
                                     error_text = result['result']['content'][0]['text']
                                     logger.error(f"❌ Tool error: {error_text}")
@@ -144,7 +144,7 @@ async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Di
                                 logger.error(f"❌ MCP error: {result['error']}")
                                 raise Exception(f"MCP server error: {result['error']}")
                             else:
-                                logger.warning(f"⚠️ Neočekávaná MCP odpověď: {result}")
+                                logger.warning(f"⚠️ Unexpected MCP response: {result}")
                                 return result
                             break
                         
@@ -159,17 +159,17 @@ async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Di
 
 async def _generate_embedding(text: str, deps) -> List[float]:
     """
-    Generuje embedding pro text pomocí embedding API.
+    Generates embedding for text using embedding API.
     
     Args:
-        text: Text pro embedding
-        deps: Dependencies s OpenAI klientem
+        text: Text for embedding
+        deps: Dependencies with OpenAI client
     
     Returns:
-        Embedding vektor
+        Embedding vector
     """
     try:
-        logger.debug(f"🔄 Generuji embedding pro text: '{text[:100]}...'")
+        logger.debug(f"🔄 Generating embedding for text: '{text[:100]}...'")
         
         embedding_response = await deps.openai.embeddings.create(
             input=text,
@@ -177,17 +177,17 @@ async def _generate_embedding(text: str, deps) -> List[float]:
         )
         
         assert len(embedding_response.data) == 1, (
-            f'Očekával se 1 embedding, obdrženo {len(embedding_response.data)}'
+            f'Expected 1 embedding, received {len(embedding_response.data)}'
         )
         
         embedding = embedding_response.data[0].embedding
-        logger.debug(f"✅ Embedding vygenerován, dimenze: {len(embedding)}")
+        logger.debug(f"✅ Embedding generated, dimensions: {len(embedding)}")
         
         return embedding
         
     except Exception as e:
-        logger.error(f"❌ Chyba při generování embeddings: {e}")
-        raise Exception(f"Nepodařilo se vygenerovat embedding: {e}")
+        logger.error(f"❌ Error generating embeddings: {e}")
+        raise Exception(f"Failed to generate embedding: {e}")
 
 async def _perform_qdrant_search(
     deps,
@@ -196,70 +196,70 @@ async def _perform_qdrant_search(
     top_k: int
 ) -> str:
     """
-    Provede vyhledávání v Qdrant pomocí externího MCP serveru.
+    Performs search in Qdrant using external MCP server.
     
-    1. Vygeneruje embedding pro dotaz
-    2. Zavolá search_vectors tool na MCP serveru
-    3. Zformátuje výsledky pro LLM
+    1. Generates embedding for query
+    2. Calls search_vectors tool on MCP server
+    3. Formats results for LLM
     """
-    logger.info(f"🔍 Vyhledávám v kolekci '{collection_name}' dotaz: '{search_query}' (top_k={top_k})")
+    logger.info(f"🔍 Searching in collection '{collection_name}' query: '{search_query}' (top_k={top_k})")
     
     try:
-        # 1. Vygeneruj embedding pro dotaz
+        # 1. Generate embedding for query
         query_embedding = await _generate_embedding(search_query, deps)
         
-        # 2. Zavolej search_vectors na MCP serveru
+        # 2. Call search_vectors on MCP server
         search_arguments = {
             "collection_name": collection_name,
             "query_vector": query_embedding,
             "limit": top_k,
-            "score_threshold": 0.3  # Optimalizovaná hodnota
+            "score_threshold": 0.3  # Optimized value
         }
         
         mcp_result = await _call_qdrant_mcp_tool("search_vectors", search_arguments)
         
-        # 3. Zpracuj výsledky z MCP serveru
+        # 3. Process results from MCP server
         if not mcp_result or 'results' not in mcp_result:
-            logger.warning(f"⚠️ Prázdný výsledek z MCP serveru: {mcp_result}")
-            return "Nenalezena žádná relevantní dokumentace."
+            logger.warning(f"⚠️ Empty result from MCP server: {mcp_result}")
+            return "No relevant documentation found."
             
         search_results = mcp_result['results']
         total_found = mcp_result.get('total_found', len(search_results))
         
-        logger.info(f"✅ Nalezeno {total_found} výsledků z MCP Qdrant serveru")
+        logger.info(f"✅ Found {total_found} results from MCP Qdrant server")
         
         if not search_results:
-            return "Nenalezena žádná relevantní dokumentace."
+            return "No relevant documentation found."
             
-        # 4. Zformátuj výsledky pro LLM (stejně jako předtím)
+        # 4. Format results for LLM (same as before)
         formatted_results_for_llm = []
         for hit in search_results:
             payload = hit.get('payload', {})
             score = hit.get('score', 0.0)
             
             if debug_mode:
-                logger.debug(f"Payload bodu z Qdrantu: {json.dumps(payload, indent=2, ensure_ascii=False)}")
+                logger.debug(f"Point payload from Qdrant: {json.dumps(payload, indent=2, ensure_ascii=False)}")
 
-            source_type = payload.get('type', 'Neznámé')
-            file_name = payload.get('file_name', 'Neznámý dokument')
-            page = str(payload.get('section_index', 'Není k dispozici'))
+            source_type = payload.get('type', 'Unknown')
+            file_name = payload.get('file_name', 'Unknown document')
+            page = str(payload.get('section_index', 'Not available'))
             text_content = payload.get('text', '')
             links = payload.get('links', [])
             image_links = payload.get('image_links', [])
 
             formatted_links = [
-                f"[{link.get('text', 'Odkaz na zdroj')}]({link['url']})"
+                f"[{link.get('text', 'Source link')}]({link['url']})"
                 for link in links
                 if isinstance(link, dict) and link.get('url')
             ]
-            links_section = "\n### Odkazy:\n" + ("\n".join(formatted_links) if formatted_links else "Žádné odkazy nejsou k dispozici.")
+            links_section = "\n### Links:\n" + ("\n".join(formatted_links) if formatted_links else "No links available.")
 
             formatted_images = [
-                f"![{img.get('alt_text', 'Obrázek')}]({img['url']})"
+                f"![{img.get('alt_text', 'Image')}]({img['url']})"
                 for img in image_links
                 if isinstance(img, dict) and img.get('url')
             ]
-            images_section = "\n### Obrázky:\n" + ("\n".join(formatted_images) if formatted_images else "Žádné obrázky nejsou k dispozici.")
+            images_section = "\n### Images:\n" + ("\n".join(formatted_images) if formatted_images else "No images available.")
 
             source_info_lines = [
                 "--- Source Document ---",
@@ -275,29 +275,29 @@ async def _perform_qdrant_search(
             ]
             
             if debug_mode:
-                logger.debug(f"Formátovaný výstup pro LLM: {source_info_lines}")
+                logger.debug(f"Formatted output for LLM: {source_info_lines}")
             
             formatted_results_for_llm.append("\n".join(source_info_lines))
 
         return '\n\n'.join(formatted_results_for_llm)
         
     except Exception as e:
-        logger.error(f"❌ Chyba při vyhledávání přes MCP: {e}")
-        return f"Chyba při vyhledávání v databázi: {str(e)}"
+        logger.error(f"❌ Error searching via MCP: {e}")
+        return f"Error searching database: {str(e)}"
 
 
 @server.tool()
 async def search_qdrant_collection(
-    search_query: str = Field(..., description="Dotaz k vyhledání v kolekci."),
-    collection_name: str = Field("dwh", description="Název kolekce, ve které se má vyhledávat (např. 'dwh', 'imt', 'docs')."),
-    top_k: int = Field(4, description="Počet nejpodobnějších dokumentů k vyhledání.")
+    search_query: str = Field(..., description="Query to search in the collection."),
+    collection_name: str = Field("dwh", description="Name of collection to search in (e.g. 'dwh', 'imt', 'docs')."),
+    top_k: int = Field(4, description="Number of most similar documents to find.")
 ) -> str:
     """
-    Vyhledá relevantní dokumenty v zadané Qdrant kolekci pomocí externího MCP serveru. 
-    Použijte tento nástroj pro dotazy týkající se uložených dokumentů.
-    Příklad: 'Jaké jsou definice pro prodeje?', 'Kde najdu report o zákaznících?', 'Jak se počítá churn rate?'
+    Search for relevant documents in specified Qdrant collection using external MCP server. 
+    Use this tool for queries related to stored documents.
+    Example: 'What are the definitions for sales?', 'Where can I find customer report?', 'How is churn rate calculated?'
     """
-    # Získáme kontext pomocí server.get_context()
+    # Get context using server.get_context()
     context = server.get_context()
     deps = context.request_context.lifespan_context
     

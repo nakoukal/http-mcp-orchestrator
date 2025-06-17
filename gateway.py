@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-DWH Assistant - Asistent pro Datový Sklad
-==========================================
+DWH Assistant - Data Warehouse Assistant
+========================================
 
-Tento asistent je AI agent který:
-1. Zpracovává dotazy k datovému skladu (DWH)
-2. Komunikuje s externím MCP Qdrant serverem pro vektorové vyhledávání
-3. Poskytuje inteligentní odpovědi v češtině
-4. Integruje se s MySQL, Redmine API a SMTP pro pokročilé funkce
+This assistant is an AI agent that:
+1. Processes data warehouse (DWH) queries
+2. Communicates with external MCP Qdrant server for vector search
+3. Provides intelligent responses in Czech language
+4. Integrates with MySQL, Redmine API and SMTP for advanced features
 
-Architektura DWH Assistanta:
-- MCP Qdrant server: externí server pro vektorové vyhledávání
-- DWH Assistant: hlavní AI agent pro zpracování dotazů
-- Databázové integrace: MySQL, Redmine, SMTP (budoucí implementace)
+DWH Assistant Architecture:
+- MCP Qdrant server: external server for vector search
+- DWH Assistant: main AI agent for query processing
+- Database integrations: MySQL, Redmine, SMTP (future implementation)
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from contextlib import AsyncExitStack, asynccontextmanager
 from collections.abc import AsyncIterator
 
-# FastAPI pro REST API
+# FastAPI for REST API
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from pydantic import BaseModel, Field
 import uvicorn
@@ -35,7 +35,7 @@ from mcp.client.stdio import stdio_client, StdioServerParameters
 from mcp.client.session import ClientSession
 from mcp import types as mcp_types
 
-# PydanticAI pro inteligentní orchestraci
+# PydanticAI for intelligent orchestration
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models.openai import OpenAIModel
 from openai import AsyncOpenAI
@@ -45,20 +45,20 @@ import httpx
 from dotenv import load_dotenv
 import yaml
 
-# === KONFIGURACE ===
+# === CONFIGURATION ===
 load_dotenv()
 
-# Vytvoření logs složky pokud neexistuje
+# Create logs folder if it doesn't exist
 os.makedirs("logs", exist_ok=True)
 
-# Konfigurace logování s rotací souborů
+# Logging configuration with file rotation
 from logging.handlers import RotatingFileHandler
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     handlers=[
-        # File handler s rotací
+        # File handler with rotation
         RotatingFileHandler(
             "logs/dwh_assistant.log", 
             maxBytes=10*1024*1024,  # 10MB
@@ -70,22 +70,22 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# === DATOVÉ MODELY ===
+# === DATA MODELS ===
 
 @dataclass
 class MCPServerConfig:
-    """Konfigurace MCP serveru"""
+    """MCP server configuration"""
     name: str
     description: str
     command: str
     args: List[str]
     env: Dict[str, str]
-    capabilities: List[str]  # co server umí ["tools", "resources", "prompts"]
-    priority: int = 1  # priorita pro výběr serveru
+    capabilities: List[str]  # what server can do ["tools", "resources", "prompts"]
+    priority: int = 1  # priority for server selection
 
 @dataclass 
 class ServerConnection:
-    """Aktivní spojení s MCP serverem"""
+    """Active connection to MCP server"""
     config: MCPServerConfig
     session: ClientSession
     tools: List[mcp_types.Tool]
@@ -93,9 +93,9 @@ class ServerConnection:
     prompts: List[mcp_types.Prompt]
     
 class QueryRequest(BaseModel):
-    text: str = Field(..., description="Uživatelský dotaz")
-    context: Optional[Dict[str, Any]] = Field(None, description="Kontext dotazu")
-    prefer_servers: Optional[List[str]] = Field(None, description="Preferované servery")
+    text: str = Field(..., description="User query")
+    context: Optional[Dict[str, Any]] = Field(None, description="Query context")
+    prefer_servers: Optional[List[str]] = Field(None, description="Preferred servers")
     
 class ServerCapabilities(BaseModel):
     tools: List[str]
@@ -109,45 +109,45 @@ class ServerStatus(BaseModel):
     capabilities: ServerCapabilities
     last_used: Optional[str] = None
 
-# === INTELIGENTNÍ ORCHESTRÁTOR ===
+# === INTELLIGENT ORCHESTRATOR ===
 
 class IntelligentOrchestrator:
     """
-    Inteligentní MCP orchestrátor implementující plný MCP standard.
+    Intelligent MCP orchestrator implementing full MCP standard.
     
-    Funguje jako AI agent který:
-    - Analyzuje uživatelské dotazy
-    - Rozhoduje které MCP servery použít 
-    - Orchestruje volání na více serverů současně
-    - Kompozuje finální odpověď z více zdrojů
-    - Využívá MCP primitives (tools, resources, prompts, sampling)
+    Functions as AI agent that:
+    - Analyzes user queries
+    - Decides which MCP servers to use
+    - Orchestrates calls to multiple servers simultaneously
+    - Composes final response from multiple sources
+    - Utilizes MCP primitives (tools, resources, prompts, sampling)
     """
     
     def __init__(self):
         self.connections: Dict[str, ServerConnection] = {}
         self.exit_stack = AsyncExitStack()
         
-        # AI Agent pro orchestraci  
+        # AI Agent for orchestration  
         self.ai_agent: Optional[Agent] = None
         self.openai_client: Optional[AsyncOpenAI] = None
         self.embedding_model_name: Optional[str] = None
         
-        # MCP servery podle použití
+        # MCP servers by usage
         self.server_configs = {
             "qdrant_server": MCPServerConfig(
                 name="Qdrant Vector Database",
-                description="Vyhledávání ve vektorových databázích, embeddings, sémantické vyhledávání",
+                description="Vector database search, embeddings, semantic search",
                 command="python",
-                args=["servers/qdrant_server.py"],  # Nyní používáme čistý MCP server
+                args=["servers/qdrant_server.py"],  # Now using pure MCP server
                 env=os.environ.copy(),
-                capabilities=["tools", "resources", "prompts"],  # Plná podpora MCP primitives
+                capabilities=["tools", "resources", "prompts"],  # Full MCP primitives support
                 priority=1
             ),
             "mysql_server": MCPServerConfig(
                 name="MySQL Database", 
-                description="SQL dotazy, databázové operace, strukturovaná data",
+                description="SQL queries, database operations, structured data",
                 command="python",
-                args=["servers/mysql_server.py"],  # TODO: implementovat
+                args=["servers/mysql_server.py"],  # TODO: implement
                 env=os.environ.copy(),
                 capabilities=["tools", "resources"],
                 priority=1
@@ -156,16 +156,16 @@ class IntelligentOrchestrator:
                 name="HTTP Client",
                 description="HTTP requests, API calls, web scraping",
                 command="python", 
-                args=["servers/http_server.py"],  # TODO: implementovat
+                args=["servers/http_server.py"],  # TODO: implement
                 env=os.environ.copy(),
                 capabilities=["tools"],
                 priority=2
             ),
             "file_server": MCPServerConfig(
                 name="File System",
-                description="Čtení souborů, file operations, dokumenty",
+                description="File reading, file operations, documents",
                 command="python",
-                args=["servers/file_server.py"],  # TODO: implementovat 
+                args=["servers/file_server.py"],  # TODO: implement 
                 env=os.environ.copy(),
                 capabilities=["resources", "tools"],
                 priority=1
@@ -173,50 +173,50 @@ class IntelligentOrchestrator:
         }
         
     async def initialize(self):
-        """Inicializace orchestrátoru a AI agenta"""
-        logger.info("Inicializuji inteligentní MCP orchestrátor...")
+        """Initialize orchestrator and AI agent"""
+        logger.info("Initializing intelligent MCP orchestrator...")
         
-        # OpenAI client pro AI agenta a embeddings
+        # OpenAI client for AI agent and embeddings
         self.openai_client = AsyncOpenAI(
             base_url=os.getenv('OPENAI_BASE_URL'),
             api_key=os.getenv('OPENAI_API_KEY'),
             timeout=httpx.Timeout(60.0, connect=5.0)
         )
         
-        # Embedding model konfigurace
+        # Embedding model configuration
         self.embedding_model_name = os.getenv('EMBEDDING_API_MODEL', 'cohere.embed-multilingual-v3')
         logger.info(f"Embedding model: {self.embedding_model_name}")
         
-        # Načtení system message z konfigurace
+        # Load system message from configuration
         self.system_message = await self._load_system_message()
-        logger.info("System message pro AI kompozici načten")
+        logger.info("System message for AI composition loaded")
         
-        # AI Agent pro inteligentní orchestraci
+        # AI Agent for intelligent orchestration
         openai_model = OpenAIModel(os.getenv('OPENAI_MODEL_NAME', 'gpt-4'))
         
         orchestration_instructions = """
-        Jsi inteligentní MCP orchestrátor. Tvým úkolem je:
+        You are an intelligent MCP orchestrator. Your task is:
 
-        1. **Analyzovat uživatelské dotazy** a rozhodnout, které MCP servery jsou potřeba
-        2. **Optimalizovat volání** - volat servery paralelně, kde je to možné
-        3. **Kompozovat odpovědi** z více zdrojů do koherentní odpovědi
-        4. **Využívat MCP primitives** - tools pro akce, resources pro data, prompts pro templates
+        1. **Analyze user queries** and decide which MCP servers are needed
+        2. **Optimize calls** - call servers in parallel where possible
+        3. **Compose responses** from multiple sources into coherent answer
+        4. **Utilize MCP primitives** - tools for actions, resources for data, prompts for templates
 
-        **Dostupné MCP servery:**
-        - qdrant_server: Vektorové vyhledávání, embeddings, sémantické dotazy
-        - mysql_server: SQL databáze, strukturovaná data, relační dotazy  
-        - http_server: HTTP volání, API requests, web data
-        - file_server: Souborový systém, dokumenty, lokální files
+        **Available MCP servers:**
+        - qdrant_server: Vector search, embeddings, semantic queries
+        - mysql_server: SQL database, structured data, relational queries  
+        - http_server: HTTP calls, API requests, web data
+        - file_server: File system, documents, local files
 
-        **Strategie rozhodování:**
-        - Pro sémantické vyhledávání použij qdrant_server
-        - Pro strukturované dotazy použij mysql_server
-        - Pro externí data použij http_server
-        - Pro lokální soubory použij file_server
-        - Můžeš kombinovat více serverů pro komplexní dotazy
+        **Decision strategy:**
+        - For semantic search use qdrant_server
+        - For structured queries use mysql_server
+        - For external data use http_server
+        - For local files use file_server
+        - You can combine multiple servers for complex queries
 
-        **Výstup:**
-        Vždy vrať strukturovanou odpověď s informacemi o tom, které servery jsi použil a proč.
+        **Output:**
+        Always return structured response with information about which servers you used and why.
         """
         
         self.ai_agent = Agent(
@@ -225,28 +225,28 @@ class IntelligentOrchestrator:
             instructions=orchestration_instructions
         )
         
-        logger.info("AI agent pro orchestraci inicializován")
+        logger.info("AI agent for orchestration initialized")
         
     async def connect_to_server(self, server_id: str) -> ServerConnection:
-        """Připojení k MCP serveru a získání jeho capabilities"""
+        """Connect to MCP server and get its capabilities"""
         if not server_id or not server_id.strip():
-            raise ValueError(f"Neplatný server ID: '{server_id}'")
+            raise ValueError(f"Invalid server ID: '{server_id}'")
             
         if server_id not in self.server_configs:
             available_servers = list(self.server_configs.keys())
-            raise ValueError(f"Neznámý server: '{server_id}'. Dostupné servery: {available_servers}")
+            raise ValueError(f"Unknown server: '{server_id}'. Available servers: {available_servers}")
             
         config = self.server_configs[server_id]
-        logger.info(f"Připojuji se k MCP serveru: {config.name}")
+        logger.info(f"Connecting to MCP server: {config.name}")
         
-        # Vytvoření MCP klienta
+        # Create MCP client
         server_params = StdioServerParameters(
             command=config.command,
             args=config.args,
             env=config.env
         )
         
-        # Stdio klient
+        # Stdio client
         client = stdio_client(server_params)
         read, write = await self.exit_stack.enter_async_context(client)
         
@@ -255,7 +255,7 @@ class IntelligentOrchestrator:
         session = await self.exit_stack.enter_async_context(session_factory)
         await session.initialize()
         
-        # Získání capabilities podle MCP standardu
+        # Get capabilities according to MCP standard
         tools = []
         resources = []
         prompts = []
@@ -264,22 +264,22 @@ class IntelligentOrchestrator:
             if "tools" in config.capabilities:
                 tools_result = await session.list_tools()
                 tools = tools_result.tools
-                logger.info(f"Server {server_id} má {len(tools)} nástrojů")
+                logger.info(f"Server {server_id} has {len(tools)} tools")
                 
             if "resources" in config.capabilities:
                 resources_result = await session.list_resources()
                 resources = resources_result.resources  
-                logger.info(f"Server {server_id} má {len(resources)} zdrojů")
+                logger.info(f"Server {server_id} has {len(resources)} resources")
                 
             if "prompts" in config.capabilities:
                 prompts_result = await session.list_prompts()
                 prompts = prompts_result.prompts
-                logger.info(f"Server {server_id} má {len(prompts)} promptů")
+                logger.info(f"Server {server_id} has {len(prompts)} prompts")
                 
         except Exception as e:
-            logger.warning(f"Chyba při získávání capabilities z {server_id}: {e}")
+            logger.warning(f"Error getting capabilities from {server_id}: {e}")
         
-        # Vytvoření connection objektu
+        # Create connection object
         connection = ServerConnection(
             config=config,
             session=session,
@@ -289,230 +289,230 @@ class IntelligentOrchestrator:
         )
         
         self.connections[server_id] = connection
-        logger.info(f"Úspěšně připojen k serveru {config.name}")
+        logger.info(f"Successfully connected to server {config.name}")
         
         return connection
         
     async def analyze_query_and_select_servers(self, query: str, context: Optional[Dict] = None) -> List[str]:
         """
-        Inteligentní analýza dotazu a výběr vhodných MCP serverů pomocí AI agenta.
+        Intelligent query analysis and selection of appropriate MCP servers using AI agent.
         
         Args:
-            query: Uživatelský dotaz
-            context: Dodatečný kontext
+            query: User query
+            context: Additional context
             
         Returns:
-            Seznam ID serverů k použití
+            List of server IDs to use
         """
         if not self.ai_agent:
-            # Fallback - jednoduchá heuristika
+            # Fallback - simple heuristics
             return self._simple_server_selection(query)
         
         try:
-            # Příprava promptu pro AI agenta
+            # Prepare prompt for AI agent
             server_descriptions = []
             for server_id, config in self.server_configs.items():
                 server_descriptions.append(f"- {server_id}: {config.description}")
             
             analysis_prompt = f"""
-Analyzuj následující uživatelský dotaz a rozhodně, které MCP servery by měly být použity.
+Analyze the following user query and decide which MCP servers should be used.
 
-Uživatelský dotaz: "{query}"
+User query: "{query}"
 
-Dostupné MCP servery:
+Available MCP servers:
 {chr(10).join(server_descriptions)}
 
-Kontext: {context if context else "Není k dispozici"}
+Context: {context if context else "Not available"}
 
-Odpověz jako JSON seznam ID serverů, které by měly být použity. Například:
+Respond as JSON list of server IDs that should be used. For example:
 ["qdrant_server", "mysql_server"]
 
-PRAVIDLA pro výběr serverů:
-1. QDRANT_SERVER: Vektorové databáze, embeddings, sémantické vyhledávání, kolekce, podobnost
-   - Klíčová slova: "kolekce", "vektorová databáze", "podobné", "sémantický", "embedding"
-   - DŮLEŽITÉ: "kolekce v databázi" = Qdrant kolekce (ne MySQL tabulky!)
+RULES for server selection:
+1. QDRANT_SERVER: Vector databases, embeddings, semantic search, collections, similarity
+   - Keywords: "collection", "vector database", "similar", "semantic", "embedding"
+   - IMPORTANT: "collections in database" = Qdrant collections (not MySQL tables!)
 
-2. MYSQL_SERVER: SQL dotazy, relační databáze, strukturovaná data, tabulky
-   - Klíčová slova: "SQL", "tabulka", "SELECT", "JOIN", "WHERE", "relační databáze"
-   - DŮLEŽITÉ: Pouze pro explicitní SQL operace!
+2. MYSQL_SERVER: SQL queries, relational databases, structured data, tables
+   - Keywords: "SQL", "table", "SELECT", "JOIN", "WHERE", "relational database"
+   - IMPORTANT: Only for explicit SQL operations!
 
 3. HTTP_SERVER: HTTP requests, API calls, web scraping
-   - Klíčová slova: "HTTP", "API", "web", "download", "request"
+   - Keywords: "HTTP", "API", "web", "download", "request"
 
-4. FILE_SERVER: Práce se soubory a dokumenty
-   - Klíčová slova: "soubor", "dokument", "read", "write", "file"
+4. FILE_SERVER: Working with files and documents
+   - Keywords: "file", "document", "read", "write", "file"
 
-POZOR: "kolekce" v kontextu databází obvykle znamená Qdrant kolekce, ne MySQL tabulky!
+WARNING: "collections" in database context usually means Qdrant collections, not MySQL tables!
 
-Vrať pouze JSON seznam bez dalšího textu.
+Return only JSON list without additional text.
 """
             
-            # Volání AI agenta 
+            # Call AI agent 
             response = await self.ai_agent.run(analysis_prompt)
             
-            # Parsování odpovědi
+            # Parse response
             import json
             try:
                 selected_servers = json.loads(response.data)
                 if isinstance(selected_servers, list):
-                    # Validace, že servery existují
+                    # Validate that servers exist
                     valid_servers = [s for s in selected_servers if s in self.server_configs]
                     if valid_servers:
-                        logger.info(f"AI agent vybral servery: {valid_servers}")
+                        logger.info(f"AI agent selected servers: {valid_servers}")
                         return valid_servers
             except (json.JSONDecodeError, AttributeError):
-                logger.warning("AI agent nevrátil validní JSON")
+                logger.warning("AI agent did not return valid JSON")
             
         except Exception as e:
-            logger.error(f"Chyba při AI analýze dotazu: {e}")
+            logger.error(f"Error in AI query analysis: {e}")
         
-        # Fallback na jednoduchý výběr
+        # Fallback to simple selection
         return self._simple_server_selection(query)
     
     def _simple_server_selection(self, query: str) -> List[str]:
         """
-        Jednoduchá heuristika pro výběr serverů bez AI agenta.
+        Simple heuristics for server selection without AI agent.
         """
         query_lower = query.lower()
         selected = []
         
-        # Klíčová slova pro různé servery
-        # Qdrant servery - vektorové databáze, kolekce, vyhledávání
+        # Keywords for different servers
+        # Qdrant servers - vector databases, collections, search
         if any(keyword in query_lower for keyword in [
             "search", "find", "podobn", "sémantick", "vector", "embedding",
             "kolekc", "qdrant", "vektorov", "seznam", "list", "dostupn"
         ]):
             selected.append("qdrant_server")
             
-        # MySQL servery - strukturované dotazy, SQL
+        # MySQL servers - structured queries, SQL
         if any(keyword in query_lower for keyword in ["sql", "tabulka", "select", "mysql", "join", "where"]):
             selected.append("mysql_server")
             
-        # HTTP servery - webové API
+        # HTTP servers - web APIs
         if any(keyword in query_lower for keyword in ["http", "api", "web", "download", "request", "url"]):
             selected.append("http_server")
             
-        # File servery - práce se soubory
+        # File servers - file operations
         if any(keyword in query_lower for keyword in ["file", "soubor", "dokument", "read", "write"]):
             selected.append("file_server")
         
-        # Default: používat qdrant pro sémantické vyhledávání
+        # Default: use qdrant for semantic search
         if not selected:
             selected.append("qdrant_server")
             
-        logger.info(f"Jednoduchý výběr serverů: {selected}")
+        logger.info(f"Simple server selection: {selected}")
         return selected
             
     def _format_available_servers(self) -> str:
-        """Formátuje seznam dostupných serverů pro AI agenta"""
+        """Format list of available servers for AI agent"""
         server_info = []
         for server_id, config in self.server_configs.items():
-            status = "připojen" if server_id in self.connections else "odppojen"
+            status = "connected" if server_id in self.connections else "disconnected"
             server_info.append(f"- {server_id}: {config.description} ({status})")
         return "\n".join(server_info)
         
     async def orchestrate_query(self, query: str, context: Optional[Dict] = None, prefer_servers: Optional[List[str]] = None) -> Dict[str, Any]:
         """
-        Hlavní orchestrační logika - inteligentní zpracování dotazu
+        Main orchestration logic - intelligent query processing
         """
-        logger.info(f"Orchestruji dotaz: {query}")
+        logger.info(f"Orchestrating query: {query}")
         
-        # 1. Analýza dotazu a výběr serverů
+        # 1. Query analysis and server selection
         if prefer_servers:
-            # Filtrovat prázdné stringy a neexistující servery
+            # Filter empty strings and non-existent servers
             valid_preferred_servers = [
                 server for server in prefer_servers 
                 if server and server.strip() and server in self.server_configs
             ]
             if valid_preferred_servers:
                 selected_servers = valid_preferred_servers
-                logger.info(f"Používám preferované servery: {selected_servers}")
+                logger.info(f"Using preferred servers: {selected_servers}")
             else:
-                logger.warning(f"Žádný z preferovaných serverů není platný: {prefer_servers}")
+                logger.warning(f"None of preferred servers are valid: {prefer_servers}")
                 selected_servers = await self.analyze_query_and_select_servers(query, context)
         else:
             selected_servers = await self.analyze_query_and_select_servers(query, context)
             
-        logger.info(f"Vybrané servery: {selected_servers}")
+        logger.info(f"Selected servers: {selected_servers}")
         
-        # 2. Zajištění připojení k vybraným serverům
+        # 2. Ensure connection to selected servers
         for server_id in selected_servers:
             if server_id not in self.connections:
                 await self.connect_to_server(server_id)
                 
-        # 3. Paralelní volání serverů podle potřeby
+        # 3. Parallel server calls as needed
         tasks = []
         for server_id in selected_servers:
             task = self._query_server(server_id, query, context)
             tasks.append(task)
             
-        # Spuštění paralelně
+        # Run in parallel
         results = await asyncio.gather(*tasks, return_exceptions=True)
         
-        # 4. Kompozice finální odpovědi
+        # 4. Compose final response
         final_response = await self._compose_final_response(query, selected_servers, results)
         
         return final_response
         
     async def _query_server(self, server_id: str, query: str, context: Optional[Dict]) -> Dict[str, Any]:
-        """Volání konkrétního MCP serveru s inteligentním výběrem nástrojů"""
+        """Call specific MCP server with intelligent tool selection"""
         connection = self.connections[server_id]
         
         try:
-            # Inteligentní výběr nástroje podle serveru a dotazu
+            # Intelligent tool selection based on server and query
             tool_to_use = None
             params = {}
             
             if server_id == "qdrant_server":
-                # Inteligentní výběr nástroje podle typu dotazu
+                # Intelligent tool selection based on query type
                 query_lower = query.lower()
                 
-                # 1. Informace o konkrétní kolekci - testujeme NEJDŘÍVE
+                # 1. Information about specific collection - test FIRST
                 if any(word in query_lower for word in ["info", "informace", "detail", "popis", "description"]):
                     info_tool = next((t for t in connection.tools if t.name == "get_collection_info"), None)
                     if info_tool:
                         tool_to_use = info_tool
-                        # Zkusíme extrahovat název kolekce z dotazu
+                        # Try to extract collection name from query
                         collection_name = self._extract_collection_name_from_query(query)
                         params = {"collection_name": collection_name}
                 
-                # 2. Seznam kolekcí - klíčová slova (pouze pokud není specifický dotaz)
+                # 2. List collections - keywords (only if not specific query)
                 elif any(word in query_lower for word in ["seznam", "list", "kolekc", "collection"]) and not any(word in query_lower for word in ["info", "informace", "detail", "popis"]):
                     list_tool = next((t for t in connection.tools if t.name == "list_collections"), None)
                     if list_tool:
                         tool_to_use = list_tool
                         params = {}
                 
-                # 3. Textové vyhledávání - POUŽITÍ ENHANCED VYHLEDÁVÁNÍ
+                # 3. Text search - USE ENHANCED SEARCH
                 elif any(word in query_lower for word in ["hledej", "search", "find", "najdi", "vyhledej", "jak", "co", "jaké", "kde", "proč", "když", "report", "dohledávk", "ctr", "component", "measurement", "expedic", "sériov"]):
-                    # Použít novou enhanced vyhledávací metodu s embeddings
+                    # Use new enhanced search method with embeddings
                     collection_name = self._extract_collection_name_from_query(query)
                     enhanced_result = await self.enhanced_qdrant_search(
                         query_text=query,
                         collection_name=collection_name,
                         limit=5,
-                        score_threshold=0.3  # Sníženo z 0.7 na 0.3
+                        score_threshold=0.3  # Reduced from 0.7 to 0.3
                     )
                     
-                    # Vrátit výsledek přímo bez dalšího volání MCP serveru
+                    # Return result directly without additional MCP server call
                     return {
                         "server_id": server_id,
                         "success": True,
                         "result": enhanced_result,
                         "tool_used": "enhanced_qdrant_search",
-                        "tool_description": "Pokročilé sémantické vyhledávání s automatickým generováním embeddingů"
+                        "tool_description": "Advanced semantic search with automatic embedding generation"
                     }
                 
-                # 4. Fallback na list_collections pro obecné dotazy
+                # 4. Fallback to list_collections for general queries
                 if not tool_to_use:
-                    # Pokud nedetekujeme specifický dotaz, zkusíme nejprve enhanced search
+                    # If we don't detect specific query, try enhanced search first
                     if any(word in query_lower for word in ["dwh", "kolekc", "collection", "dohledávk", "report", "ctr"]):
                         collection_name = self._extract_collection_name_from_query(query)
                         enhanced_result = await self.enhanced_qdrant_search(
                             query_text=query,
                             collection_name=collection_name,
                             limit=5,
-                            score_threshold=0.3  # Sníženo z 0.7 na 0.3
+                            score_threshold=0.3  # Reduced from 0.7 to 0.3
                         )
                         
                         return {
@@ -520,16 +520,16 @@ Vrať pouze JSON seznam bez dalšího textu.
                             "success": True,
                             "result": enhanced_result,
                             "tool_used": "enhanced_qdrant_search_fallback",
-                            "tool_description": "Fallback sémantické vyhledávání s automatickým generováním embeddingů"
+                            "tool_description": "Fallback semantic search with automatic embedding generation"
                         }
                     
-                    # Jinak použij list_collections
+                    # Otherwise use list_collections
                     list_tool = next((t for t in connection.tools if t.name == "list_collections"), None)
                     if list_tool:
                         tool_to_use = list_tool
                         params = {}
                     else:
-                        # Další fallback na search_text
+                        # Another fallback to search_text
                         search_text_tool = next((t for t in connection.tools if t.name == "search_text"), None)
                         if search_text_tool:
                             tool_to_use = search_text_tool
@@ -540,27 +540,27 @@ Vrať pouze JSON seznam bez dalšího textu.
                                 "score_threshold": 0.7
                             }
             
-            # Fallback - použit první dostupný tool
+            # Fallback - use first available tool
             if not tool_to_use and connection.tools:
                 tool_to_use = connection.tools[0]
-                logger.info(f"Používám fallback tool: {tool_to_use.name}")
+                logger.info(f"Using fallback tool: {tool_to_use.name}")
                 
-                # Obecné parametry pro neznámé tools
+                # General parameters for unknown tools
                 if "query" in str(tool_to_use.inputSchema):
                     params = {"query": query}
                 elif "question" in str(tool_to_use.inputSchema):
                     params = {"question": query}
                 else:
-                    params = {"text": query}  # další fallback
+                    params = {"text": query}  # another fallback
             
             if not tool_to_use:
                 return {
                     "server_id": server_id,
                     "success": False,
-                    "error": "Žádné dostupné nástroje na serveru"
+                    "error": "No available tools on server"
                 }
                 
-            logger.info(f"Volám nástroj {tool_to_use.name} na serveru {server_id} s parametry: {params}")
+            logger.info(f"Calling tool {tool_to_use.name} on server {server_id} with parameters: {params}")
                     
             result = await connection.session.call_tool(tool_to_use.name, params)
             
@@ -578,7 +578,7 @@ Vrať pouze JSON seznam bez dalšího textu.
             }
                 
         except Exception as e:
-            logger.error(f"Chyba při volání serveru {server_id}: {e}")
+            logger.error(f"Error calling server {server_id}: {e}")
             return {
                 "server_id": server_id,
                 "success": False,
@@ -586,7 +586,7 @@ Vrať pouze JSON seznam bez dalšího textu.
             }
             
     async def _compose_final_response(self, original_query: str, servers_used: List[str], server_results: List[Any]) -> Dict[str, Any]:
-        """Kompozice finální odpovědi z výsledků všech serverů"""
+        """Compose final response from results of all servers"""
         
         successful_results = []
         errors = []
@@ -597,27 +597,25 @@ Vrať pouze JSON seznam bez dalšího textu.
             elif isinstance(result, dict) and result.get("success"):
                 successful_results.append(result)
             elif isinstance(result, dict):
-                errors.append(result.get("error", "Neznámá chyba"))
+                errors.append(result.get("error", "Unknown error"))
                 
         if not successful_results:
             return {
                 "success": False,
-                "error": "Žádný server nevrátil úspěšnou odpověď",
+                "error": "No server returned successful response",
                 "errors": errors
-            }
-            
-        # Inteligentní kompozice pomocí AI agenta
+            }            # Intelligent composition using AI agent
         primary_result = successful_results[0]
         raw_response = primary_result["result"]
         
-        # Pro Qdrant servery použijeme AI kompozici
+        # For Qdrant servers use AI composition
         if (primary_result["server_id"] == "qdrant_server" and 
             isinstance(raw_response, dict) and 
             "results" in raw_response):
             
-            logger.info("Používám AI kompozici pro Qdrant výsledky")
+            logger.info("Using AI composition for Qdrant results")
             try:
-                # AI kompozice odpovědi podle system message
+                # AI composition of response according to system message
                 intelligent_response = await self.compose_intelligent_response(
                     original_query, raw_response
                 )
@@ -625,7 +623,7 @@ Vrať pouze JSON seznam bez dalšího textu.
                 return {
                     "success": True,
                     "response": intelligent_response,
-                    "raw_response": raw_response,  # Zachovat raw data pro debug
+                    "raw_response": raw_response,  # Keep raw data for debug
                     "composition_type": "ai_intelligent",
                     "orchestration_info": {
                         "servers_used": servers_used,
@@ -641,10 +639,10 @@ Vrať pouze JSON seznam bez dalšího textu.
                 }
                 
             except Exception as e:
-                logger.error(f"Chyba při AI kompozici, používám fallback: {e}")
-                # Fallback na původní raw response
+                logger.error(f"Error in AI composition, using fallback: {e}")
+                # Fallback to original raw response
         
-        # Fallback - původní raw odpověď
+        # Fallback - original raw response
         return {
             "success": True,
             "response": raw_response,
@@ -663,7 +661,7 @@ Vrať pouze JSON seznam bez dalšího textu.
         }
         
     async def get_server_status(self) -> Dict[str, ServerStatus]:
-        """Získání stavu všech serverů"""
+        """Get status of all servers"""
         status = {}
         
         for server_id, config in self.server_configs.items():
@@ -692,39 +690,39 @@ Vrať pouze JSON seznam bez dalšího textu.
         return status
         
     async def cleanup(self):
-        """Ukončení všech spojení"""
-        logger.info("Ukončuji všechna MCP spojení...")
+        """Close all connections"""
+        logger.info("Closing all MCP connections...")
         await self.exit_stack.aclose()
         if self.openai_client:
             await self.openai_client.close()
-        logger.info("Cleanup dokončen")
+        logger.info("Cleanup completed")
 
     def _extract_collection_name_from_query(self, query: str) -> str:
         """
-        Extrakce názvu kolekce z uživatelského dotazu.
+        Extract collection name from user query.
         
         Args:
-            query: Uživatelský dotaz
+            query: User query
             
         Returns:
-            Název kolekce nebo default
+            Collection name or default
         """
         import re
         
         query_lower = query.lower()
         
-        # Známé kolekce podle předchozích testů
+        # Known collections from previous tests
         known_collections = [
             "qdrant-doc", "vision", "ipmanagement", "imt", "mes", 
             "mespohotovost", "default_collection", "ict", "dwh", "test"
         ]
         
-        # Hledáme názvy kolekcí v dotazu
+        # Search for collection names in query
         for collection in known_collections:
             if collection.lower() in query_lower:
                 return collection
                 
-        # Pokud najdeme "kolekci X" nebo "collection X"
+        # If we find "collection X" or "kolekci X"
         patterns = [
             r"kolekc[ie]?\s+([a-zA-Z0-9_-]+)",
             r"collection\s+([a-zA-Z0-9_-]+)",
@@ -742,24 +740,24 @@ Vrať pouze JSON seznam bez dalšího textu.
 
     async def generate_embedding(self, text: str) -> List[float]:
         """
-        Generuje embedding vektor z textového dotazu.
+        Generate embedding vector from text query.
         
         Args:
-            text: Textový dotaz pro převod na embedding
+            text: Text query for conversion to embedding
             
         Returns:
-            Seznam floatů reprezentující embedding vektor
+            List of floats representing embedding vector
             
         Raises:
-            Exception: Pokud se nepodaří vygenerovat embedding
+            Exception: If embedding generation fails
         """
         if not self.openai_client:
-            raise Exception("OpenAI klient není inicializován")
+            raise Exception("OpenAI client is not initialized")
             
         if not self.embedding_model_name:
-            raise Exception("Embedding model není nakonfigurován")
+            raise Exception("Embedding model is not configured")
             
-        logger.debug(f"Generuji embedding pro text: '{text[:100]}...'")
+        logger.debug(f"Generating embedding for text: '{text[:100]}...'")
         
         try:
             embedding_response = await self.openai_client.embeddings.create(
@@ -768,44 +766,44 @@ Vrať pouze JSON seznam bez dalšího textu.
             )
             
             if not embedding_response.data:
-                raise Exception("Embedding response neobsahuje žádná data")
+                raise Exception("Embedding response contains no data")
                 
             if len(embedding_response.data) != 1:
-                raise Exception(f"Očekáván 1 embedding, obdrženo {len(embedding_response.data)}")
+                raise Exception(f"Expected 1 embedding, received {len(embedding_response.data)}")
                 
             embedding_vector = embedding_response.data[0].embedding
-            logger.debug(f"Úspěšně vygenerován embedding (délka: {len(embedding_vector)})")
+            logger.debug(f"Successfully generated embedding (length: {len(embedding_vector)})")
             
             return embedding_vector
             
         except Exception as e:
-            logger.error(f"Chyba při generování embeddingu pro '{text}': {e}")
-            raise Exception(f"Nepodařilo se vygenerovat embedding pro dotaz: {str(e)}")
+            logger.error(f"Error generating embedding for '{text}': {e}")
+            raise Exception(f"Failed to generate embedding for query: {str(e)}")
 
     async def enhanced_qdrant_search(self, query_text: str, collection_name: str = "dwh", limit: int = 5, score_threshold: float = 0.3) -> Dict[str, Any]:
         """
-        Pokročilé vyhledávání v Qdrant s automatickým generováním embeddingů.
+        Advanced Qdrant search with automatic embedding generation.
         
         Args:
-            query_text: Textový dotaz pro vyhledávání
-            collection_name: Název kolekce v Qdrantu  
-            limit: Maximální počet výsledků
-            score_threshold: Minimální skóre podobnosti
+            query_text: Text query for search
+            collection_name: Collection name in Qdrant  
+            limit: Maximum number of results
+            score_threshold: Minimum similarity score
             
         Returns:
-            Výsledky vyhledávání nebo chybová zpráva
+            Search results or error message
         """
         try:
-            # Připojení k Qdrant serveru
+            # Connect to Qdrant server
             if "qdrant_server" not in self.connections:
                 await self.connect_to_server("qdrant_server")
             
             qdrant_connection = self.connections["qdrant_server"]
             
-            # Generování embeddingu
+            # Generate embedding
             embedding_vector = await self.generate_embedding(query_text)
             
-            # Volání search_vectors tool na Qdrant serveru
+            # Call search_vectors tool on Qdrant server
             search_result = await qdrant_connection.session.call_tool(
                 "search_vectors",
                 {
@@ -816,36 +814,36 @@ Vrať pouze JSON seznam bez dalšího textu.
                 }
             )
             
-            logger.info(f"Enhanced Qdrant search dokončeno pro dotaz: '{query_text}' v kolekci '{collection_name}'")
+            logger.info(f"Enhanced Qdrant search completed for query: '{query_text}' in collection '{collection_name}'")
             
-            # Zpracování výsledku - může být přímo JSON nebo text
+            # Process result - can be direct JSON or text
             if search_result.content:
                 result_text = search_result.content[0].text
                 try:
-                    # Pokusíme se parsovat jako JSON
+                    # Try to parse as JSON
                     import json
                     return json.loads(result_text)
                 except (json.JSONDecodeError, TypeError):
-                    # Pokud není JSON, vrátíme jako raw text
+                    # If not JSON, return as raw text
                     return {"raw_response": result_text}
             else:
-                return {"error": "Prázdná odpověď ze serveru"}
+                return {"error": "Empty response from server"}
             
         except Exception as e:
-            logger.error(f"Chyba v enhanced_qdrant_search: {e}")
+            logger.error(f"Error in enhanced_qdrant_search: {e}")
             return {
-                "error": f"Vyhledávání selhalo: {str(e)}",
+                "error": f"Search failed: {str(e)}",
                 "query": query_text,
                 "collection": collection_name,
-                "suggestion": "Zkontrolujte připojení k Qdrant serveru a embedding model konfiguraci"
+                "suggestion": "Check Qdrant server connection and embedding model configuration"
             }
 
     async def _load_system_message(self) -> str:
         """
-        Načte system message z config.yaml
+        Load system message from config.yaml
         
         Returns:
-            System message pro AI kompozici odpovědí
+            System message for AI response composition
         """
         try:
             config_path = "config.yaml"
@@ -854,116 +852,116 @@ Vrať pouze JSON seznam bez dalšího textu.
                     config = yaml.safe_load(f)
                     return config.get('llm_system_message', '')
             else:
-                logger.warning(f"Konfigurační soubor {config_path} nenalezen")
+                logger.warning(f"Configuration file {config_path} not found")
                 return self._get_default_system_message()
         except Exception as e:
-            logger.error(f"Chyba při načítání system message: {e}")
+            logger.error(f"Error loading system message: {e}")
             return self._get_default_system_message()
 
     def _get_default_system_message(self) -> str:
-        """Fallback system message pokud nelze načíst z konfigurace"""
+        """Fallback system message if cannot load from configuration"""
         return """
-        Jsi asistent pro dohledávky v datovém skladu (DWH). Vždy odpověz v Markdownu, v jazyce dotazu, stručně a přesně.
+        You are an assistant for data warehouse (DWH) queries. Always respond in Markdown, in the language of the query, concisely and accurately.
         
-        ### Pokyny:
-        - **Výstup**: Poskytni odpověď v přirozeném jazyce s informacemi z vyhledávání.
-        - **Odkazy**: Zobraz všechny odkazy z metadat jako klikatelné v Markdownu.
-        - **Obrázky**: Začleň obrázky z metadat jako ![popis](URL).
-        - **Ochrana dat**: Nezobrazuj interní detaily.
+        ### Instructions:
+        - **Output**: Provide response in natural language with information from search.
+        - **Links**: Display all links from metadata as clickable in Markdown.
+        - **Images**: Include images from metadata as ![description](URL).
+        - **Data protection**: Do not display internal details.
         """
 
     async def compose_intelligent_response(self, original_query: str, qdrant_results: Dict[str, Any]) -> str:
         """
-        Použije AI agent pro inteligentní kompozici odpovědi z raw Qdrant výsledků.
+        Use AI agent for intelligent composition of response from raw Qdrant results.
         
         Args:
-            original_query: Původní uživatelský dotaz
-            qdrant_results: Raw výsledky z Qdrant vyhledávání
+            original_query: Original user query
+            qdrant_results: Raw results from Qdrant search
             
         Returns:
-            Inteligentně zpracovaná odpověď v Markdownu
+            Intelligently processed response in Markdown
         """
         if not self.ai_agent or not self.openai_client:
-            logger.warning("AI agent není dostupný, vrací raw výsledky")
+            logger.warning("AI agent not available, returning raw results")
             return self._format_raw_results_fallback(qdrant_results)
 
         try:
-            # Příprava kontextu pro AI agenta
+            # Prepare context for AI agent
             context_data = json.dumps(qdrant_results, indent=2, ensure_ascii=False)
             
-            # Dynamická system message s uživatelským dotazem
+            # Dynamic system message with user query
             dynamic_system_message = self.system_message.replace("{{QUERY}}", original_query)
             
-            # Příprava promptu pro kompozici
+            # Prepare prompt for composition
             composition_prompt = f"""
-Na základě následujících výsledků vyhledávání v Qdrant DWH kolekci zpracuj odpověď podle pokynů v system message.
+Based on the following search results from Qdrant DWH collection, process response according to system message instructions.
 
-Původní dotaz uživatele: "{original_query}"
+Original user query: "{original_query}"
 
-Výsledky vyhledávání:
+Search results:
 {context_data}
 
-Zpracuj tyto informace do přirozené odpovědi v českém jazyce podle pokynů pro asistenta DWH.
-Zahrň všechny relevantní odkazy a obrázky z metadat.
+Process this information into natural response in Czech language according to DWH assistant instructions.
+Include all relevant links and images from metadata.
 """
 
-            # Volání AI agenta s konfigurovanou system message
+            # Call AI agent with configured system message
             response = await self.ai_agent.run(
                 composition_prompt,
                 instructions=dynamic_system_message
             )
             
             if response and hasattr(response, 'data'):
-                logger.info("AI agent úspěšně zpracoval odpověď")
+                logger.info("AI agent successfully processed response")
                 return response.data
             else:
-                logger.warning("AI agent vrátil neočekávaný formát odpovědi")
+                logger.warning("AI agent returned unexpected response format")
                 return self._format_raw_results_fallback(qdrant_results)
                 
         except Exception as e:
-            logger.error(f"Chyba při AI kompozici odpovědi: {e}")
+            logger.error(f"Error in AI response composition: {e}")
             return self._format_raw_results_fallback(qdrant_results)
 
     def _format_raw_results_fallback(self, qdrant_results: Dict[str, Any]) -> str:
         """
-        Fallback formátování výsledků když AI agent není dostupný.
+        Fallback result formatting when AI agent is not available.
         
         Args:
-            qdrant_results: Raw výsledky z Qdrant
+            qdrant_results: Raw results from Qdrant
             
         Returns:
-            Jednoduše formátovaná odpověď
+            Simply formatted response
         """
         if not isinstance(qdrant_results, dict) or 'results' not in qdrant_results:
-            return "**Chyba**: Nepodařilo se zpracovat výsledky vyhledávání."
+            return "**Error**: Failed to process search results."
             
         results = qdrant_results.get('results', [])
         if not results:
-            return "**Výsledek**: Nenalezeny žádné relevantní informace pro váš dotaz."
+            return "**Result**: No relevant information found for your query."
             
-        output = "## Výsledky vyhledávání\n\n"
+        output = "## Search Results\n\n"
         
-        for i, result in enumerate(results[:3], 1):  # Pouze první 3 výsledky
+        for i, result in enumerate(results[:3], 1):  # Only first 3 results
             payload = result.get('payload', {})
             text = payload.get('text', '')
             score = result.get('score', 0)
             
-            output += f"### Výsledek {i} (skóre: {score:.2f})\n"
+            output += f"### Result {i} (score: {score:.2f})\n"
             output += f"{text[:300]}...\n\n"
             
-            # Přidání odkazů
+            # Add links
             links = payload.get('links', [])
             if links:
-                output += "**Odkazy:**\n"
+                output += "**Links:**\n"
                 for link in links:
-                    output += f"- [{link.get('text', 'Odkaz')}]({link.get('url', '#')})\n"
+                    output += f"- [{link.get('text', 'Link')}]({link.get('url', '#')})\n"
                 output += "\n"
                 
         return output
 
 # === FASTAPI APPLICATION ===
 
-# Globální instance orchestrátoru
+# Global orchestrator instance
 orchestrator: Optional[IntelligentOrchestrator] = None
 
 @asynccontextmanager
@@ -974,7 +972,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Startup
     orchestrator = IntelligentOrchestrator()
     await orchestrator.initialize()
-    logger.info("Inteligentní MCP orchestrátor spuštěn")
+    logger.info("Intelligent MCP orchestrator started")
     
     try:
         yield
@@ -984,8 +982,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await orchestrator.cleanup()
 
 app = FastAPI(
-    title="Inteligentní MCP Orchestrátor",
-    description="AI-powered orchestrátor pro Model Context Protocol servery",
+    title="Intelligent MCP Orchestrator",
+    description="AI-powered orchestrator for Model Context Protocol servers",
     version="2.0.0",
     lifespan=lifespan
 )
@@ -994,39 +992,39 @@ app = FastAPI(
 
 @app.get("/")
 async def root():
-    """Základní informace o orchestrátoru"""
+    """Basic information about orchestrator"""
     return {
-        "message": "Inteligentní MCP Orchestrátor",
+        "message": "Intelligent MCP Orchestrator",
         "version": "2.0.0",
-        "description": "AI agent pro inteligentní orchestraci MCP serverů",
+        "description": "AI agent for intelligent MCP server orchestration",
         "features": [
-            "Automatický výběr MCP serverů podle dotazu",
-            "Paralelní volání více serverů",
-            "Inteligentní kompozice odpovědí", 
-            "Plná podpora MCP primitives",
-            "AI-powered routing a optimalizace"
+            "Automatic MCP server selection based on query",
+            "Parallel calls to multiple servers",
+            "Intelligent response composition", 
+            "Full MCP primitives support",
+            "AI-powered routing and optimization"
         ]
     }
 
 @app.get("/servers")
 async def list_servers():
-    """Seznam všech MCP serverů a jejich stav"""
+    """List of all MCP servers and their status"""
     if not orchestrator:
-        raise HTTPException(status_code=503, detail="Orchestrátor není inicializován")
+        raise HTTPException(status_code=503, detail="Orchestrator is not initialized")
         
     status = await orchestrator.get_server_status()
     return {"servers": status}
 
 @app.post("/connect/{server_id}")
 async def connect_server(server_id: str):
-    """Připojení ke konkrétnímu MCP serveru"""
+    """Connect to specific MCP server"""
     if not orchestrator:
-        raise HTTPException(status_code=503, detail="Orchestrátor není inicializován")
+        raise HTTPException(status_code=503, detail="Orchestrator is not initialized")
         
     try:
         connection = await orchestrator.connect_to_server(server_id)
         return {
-            "message": f"Úspěšně připojen k serveru {server_id}",
+            "message": f"Successfully connected to server {server_id}",
             "server_name": connection.config.name,
             "capabilities": {
                 "tools": len(connection.tools),
@@ -1035,15 +1033,15 @@ async def connect_server(server_id: str):
             }
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Chyba při připojování: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Connection error: {str(e)}")
 
 @app.post("/query")
 async def intelligent_query(request: QueryRequest):
     """
-    Inteligentní zpracování dotazu s automatickým výběrem serverů
+    Intelligent query processing with automatic server selection
     """
     if not orchestrator:
-        raise HTTPException(status_code=503, detail="Orchestrátor není inicializován")
+        raise HTTPException(status_code=503, detail="Orchestrator is not initialized")
         
     try:
         result = await orchestrator.orchestrate_query(
@@ -1054,8 +1052,8 @@ async def intelligent_query(request: QueryRequest):
         return result
         
     except Exception as e:
-        logger.error(f"Chyba při zpracování dotazu: {e}")
-        raise HTTPException(status_code=500, detail=f"Chyba při zpracování: {str(e)}")
+        logger.error(f"Error processing query: {e}")
+        raise HTTPException(status_code=500, detail=f"Processing error: {str(e)}")
 
 if __name__ == "__main__":
     uvicorn.run(
