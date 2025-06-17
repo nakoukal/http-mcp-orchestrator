@@ -1,8 +1,8 @@
-# DWH Assistant - Asistent pro Datový Sklad
+# DWH Assistant - Data Warehouse Assistant
 
-Inteligentní asistent pro dohledávky v datovém skladu (DWH) s integrací MCP protokolu, Redmine API, SMTP a MySQL databáze.
+Intelligent assistant for data warehouse (DWH) queries with MCP protocol integration, Redmine API, SMTP and MySQL database.
 
-## 🏗️ Architektura DWH Assistanta
+## 🏗️ DWH Assistant Architecture
 
 ```
 Client → DWH Assistant (AI Agent) → MCP Qdrant Server → Qdrant DB
@@ -10,59 +10,59 @@ Client → DWH Assistant (AI Agent) → MCP Qdrant Server → Qdrant DB
                 MySQL/Redmine/SMTP
 ```
 
-**Komponenty:**
-- **DWH Assistant (`gateway.py`)**: Hlavní AI asistent pro zpracování dotazů
-- **MCP Qdrant Server**: Externí MCP server pro vektorové vyhledávání
-- **Databázové integrace**: MySQL, Redmine API, SMTP pro pokročilé funkce
-- **Komunikace**: MCP protokol přes HTTP endpoint
+**Components:**
+- **DWH Assistant (`gateway.py`)**: Main AI assistant for query processing
+- **MCP Qdrant Server**: External MCP server for vector search
+- **Database integrations**: MySQL, Redmine API, SMTP for advanced features
+- **Communication**: MCP protocol over HTTP endpoint
 
-## 🚀 Funkce
+## 🚀 Features
 
 ### DWH Assistant
-- ✅ Vektorové vyhledávání v Qdrant databázi přes MCP protokol
-- ✅ Lokální generování embeddings (Cohere multilingual-v3)
-- ✅ Inteligentní zpracování dotazů v češtině
-- ✅ Integrace s externím MCP Qdrant serverem
-- 🔄 MySQL formuláře pro zadávání dohledávek
-- 🔄 Redmine API pro vytváření úkolů
-- 🔄 SMTP notifikace pro dokončené úkoly
-- ✅ Strukturované orchestration metadata
-- ✅ Fallback heuristiky pro offline použití
+- ✅ Vector search in Qdrant database via MCP protocol
+- ✅ Local embedding generation (Cohere multilingual-v3)
+- ✅ Intelligent query processing in Czech
+- ✅ Integration with external MCP Qdrant server
+- 🔄 MySQL forms for query submission
+- 🔄 Redmine API for task creation
+- 🔄 SMTP notifications for completed tasks
+- ✅ Structured orchestration metadata
+- ✅ Fallback heuristics for offline use
 
 ### Qdrant MCP Server  
 - ✅ 4 MCP tools: `search_vectors`, `search_text`, `list_collections`, `get_collection_info`
 - ✅ 1 MCP resource: `collections_resource` 
 - ✅ 3 MCP prompts: `vector_search_prompt`, `collection_analysis_prompt`, `qdrant_help_prompt`
-- ✅ Plná MCP compliance bez embedded AI agenta
+- ✅ Full MCP compliance without embedded AI agent
 
-## 📦 Soubory
+## 📦 Files
 
-### Hlavní komponenty
-- `gateway.py` - Inteligentní MCP orchestrátor (hlavní gateway)
-- `servers/qdrant_server.py` - Čistý Qdrant MCP server
+### Main components
+- `gateway.py` - Intelligent MCP orchestrator (main gateway)
+- `servers/qdrant_server.py` - Clean Qdrant MCP server
 
 ### Deprecated/Reference
-- `gateway_deprecated.py` - Starý gateway (pro referenci)
-- `servers/qdrant_server_old_backup.py` - Původní server s embedded agentem
+- `gateway_deprecated.py` - Old gateway (for reference)
+- `servers/qdrant_server_old_backup.py` - Original server with embedded agent
 
-### Testy a nástroje
-- `test_intelligent_orchestrator.sh` - Komplexní test orchestrátoru
-- `test_qdrant_connection.sh` - Test Qdrant připojení
+### Tests and tools
+- `test_intelligent_orchestrator.sh` - Comprehensive orchestrator test
+- `test_qdrant_connection.sh` - Qdrant connection test
 
-## 🔧 Spuštění
+## 🔧 Setup
 
-### 1. Prostředí
+### 1. Environment
 ```bash
-# Vytvoření virtual environment
+# Create virtual environment
 python -m venv myenv
 source myenv/bin/activate
 
-# Instalace závislostí  
+# Install dependencies  
 pip install -r requirements.txt
 ```
 
-### 2. Konfigurace
-Vytvořte `.env` soubor:
+### 2. Configuration
+Create `.env` file:
 ```bash
 OPENAI_API_KEY=your_openai_api_key
 OPENAI_BASE_URL=https://api.openai.com/v1
@@ -72,86 +72,89 @@ QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=your_qdrant_key
 ```
 
-### 3. Spuštění Gateway
+### 3. Start Gateway
 ```bash
-# Spuštění inteligentního orchestrátoru
+# Start intelligent orchestrator
 python gateway.py
 ```
 
-Gateway běží na `http://localhost:8090`
+Gateway runs on `http://localhost:8090`
 
-### 4. Testování
+### 4. Testing
 ```bash
-# Komplexní test
-bash test_intelligent_orchestrator.sh
+# Comprehensive test
+bash scripts/simple_api_test.sh
 
-# Test Qdrant připojení
-bash test_qdrant_connection.sh
+# CTR specific test
+bash scripts/simple_ctr_test.sh
+
+# Run all pytest tests
+bash scripts/run_tests.sh
 ```
 
 ## 📡 API Endpoints
 
-### Základní informace
+### Basic information
 ```bash
 GET http://localhost:8090/
 ```
 
-### Seznam serverů
+### List servers
 ```bash  
 GET http://localhost:8090/servers
 ```
 
-### Připojení k serveru
+### Connect to server
 ```bash
 POST http://localhost:8090/connect/{server_id}
 ```
 
-### Inteligentní dotaz
+### Intelligent query
 ```bash
 POST http://localhost:8090/query
 Content-Type: application/json
 
 {
-  "text": "Jaké kolekce máme v databázi?",
+  "text": "What collections do we have in the database?",
   "context": {"domain": "data_warehouse"},
-  "prefer_servers": ["qdrant_server"]  // volitelné
+  "prefer_servers": ["qdrant_server"]  // optional
 }
 ```
 
-## 🔍 Příklady dotazů
+## 🔍 Query Examples
 
-### Seznam kolekcí
+### List collections
 ```bash
 curl -X POST http://localhost:8090/query \
   -H "Content-Type: application/json" \
-  -d '{"text": "Seznam kolekcí v databázi"}'
+  -d '{"text": "List collections in database"}'
 ```
 
-### Informace o kolekci
+### Collection information
 ```bash  
 curl -X POST http://localhost:8090/query \
   -H "Content-Type: application/json" \
-  -d '{"text": "Informace o kolekci qdrant-doc"}'
+  -d '{"text": "Information about qdrant-doc collection"}'
 ```
 
-### Sémantické vyhledávání
+### Semantic search
 ```bash
 curl -X POST http://localhost:8090/query \
   -H "Content-Type: application/json" \
-  -d '{"text": "Najdi dokumenty o machine learning"}'
+  -d '{"text": "Find documents about machine learning"}'
 ```
 
-## 🏗️ Rozšíření
+## 🏗️ Extensions
 
-Pro přidání nového MCP serveru:
+To add a new MCP server:
 
-1. **Vytvořte MCP server** implementující MCP standard
-2. **Přidejte konfiguraci** do `gateway.py` v `server_configs`  
-3. **Aktualizujte logiku** výběru v `analyze_query_and_select_servers()`
+1. **Create MCP server** implementing MCP standard
+2. **Add configuration** to `gateway.py` in `server_configs`  
+3. **Update logic** selection in `analyze_query_and_select_servers()`
 
 ## 📊 Monitoring
 
-Gateway poskytuje orchestration metadata:
+Gateway provides orchestration metadata:
 ```json
 {
   "success": true,
@@ -170,14 +173,14 @@ Gateway poskytuje orchestration metadata:
 }
 ```
 
-## 🚀 Produkční použití
+## 🚀 Production Use
 
-Architektura je připravena pro:
-- ✅ Škálování na více MCP serverů
-- ✅ Intelligent routing a load balancing
-- ✅ Monitoring a debugging s metadata
+Architecture is ready for:
+- ✅ Scaling to multiple MCP servers
+- ✅ Intelligent routing and load balancing
+- ✅ Monitoring and debugging with metadata
 - ✅ AI-enhanced query processing
 
 ---
 
-*MCP Gateway implementuje plný Model Context Protocol standard pro maximální kompatibilitu a rozšiřitelnost.*
+*MCP Gateway implements full Model Context Protocol standard for maximum compatibility and extensibility.*
