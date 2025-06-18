@@ -18,6 +18,7 @@ DWH Assistant Architecture:
 from __future__ import annotations
 import asyncio
 import os
+import time
 import logging
 import json
 from typing import Dict, List, Optional, Any, Set
@@ -30,9 +31,7 @@ from fastapi import FastAPI, HTTPException, BackgroundTasks
 from pydantic import BaseModel, Field
 import uvicorn
 
-# MCP Client Components
-from mcp.client.stdio import stdio_client, StdioServerParameters
-from mcp.client.session import ClientSession
+# MCP Types (stdio clients removed - using HTTP only)
 from mcp import types as mcp_types
 
 # PydanticAI for intelligent orchestration
@@ -89,9 +88,9 @@ class MCPServerConfig:
 
 @dataclass 
 class ServerConnection:
-    """Active connection to MCP server"""
+    """Active connection to MCP server (HTTP only)"""
     config: MCPServerConfig
-    session: ClientSession
+    session: Any  # HTTP session placeholder
     tools: List[mcp_types.Tool]
     resources: List[mcp_types.Resource] 
     prompts: List[mcp_types.Prompt]
@@ -134,25 +133,27 @@ class IntelligentOrchestrator:
         
         # AI Agent for orchestration  
         self.ai_agent: Optional[Agent] = None
+        self.composition_agent: Optional[Agent] = None
         self.openai_client: Optional[AsyncOpenAI] = None
         self.embedding_model_name: Optional[str] = None
         
-        # MCP servers by usage
+        # MCP servers - všechny jako HTTP kontejnery
         self.server_configs = {
             "qdrant_server": MCPServerConfig(
                 name="Qdrant Vector Database",
-                description="Vector database search, embeddings, semantic search",
-                command="python",
-                args=["servers/qdrant_server.py"],  # Now using pure MCP server
+                description="Vector database search, embeddings, semantic search, DWH documentation, serial info, delivery lists, product data",
+                command="http",  # HTTP MCP kontejner
+                args=[os.getenv('QDRANT_MCP_URL', 'http://qdrant-mcp-server:8083/mcp/')],
                 env=os.environ.copy(),
-                capabilities=["tools", "resources", "prompts"],  # Full MCP primitives support
+                capabilities=["tools", "resources", "prompts"],
                 priority=1
             ),
+            # Další servery budou také HTTP kontejnery (TODO: implementovat)
             "mysql_server": MCPServerConfig(
                 name="MySQL Database", 
                 description="SQL queries, database operations, structured data",
-                command="python",
-                args=["servers/mysql_server.py"],  # TODO: implement
+                command="http",  # HTTP MCP kontejner
+                args=[os.getenv('MYSQL_MCP_URL', 'http://mysql-mcp-server:8084/mcp/')],
                 env=os.environ.copy(),
                 capabilities=["tools", "resources"],
                 priority=1
@@ -160,8 +161,8 @@ class IntelligentOrchestrator:
             "http_server": MCPServerConfig(
                 name="HTTP Client",
                 description="HTTP requests, API calls, web scraping",
-                command="python", 
-                args=["servers/http_server.py"],  # TODO: implement
+                command="http",  # HTTP MCP kontejner
+                args=[os.getenv('HTTP_MCP_URL', 'http://http-mcp-server:8085/mcp/')],
                 env=os.environ.copy(),
                 capabilities=["tools"],
                 priority=2
@@ -169,8 +170,8 @@ class IntelligentOrchestrator:
             "file_server": MCPServerConfig(
                 name="File System",
                 description="File reading, file operations, documents",
-                command="python",
-                args=["servers/file_server.py"],  # TODO: implement 
+                command="http",  # HTTP MCP kontejner
+                args=[os.getenv('FILE_MCP_URL', 'http://file-mcp-server:8086/mcp/')],
                 env=os.environ.copy(),
                 capabilities=["resources", "tools"],
                 priority=1
@@ -189,7 +190,7 @@ class IntelligentOrchestrator:
         )
         
         # Embedding model configuration
-        self.embedding_model_name = os.getenv('EMBEDDING_API_MODEL', 'cohere.embed-multilingual-v3')
+        self.embedding_model_name = os.getenv('EMBEDDING_MODEL', 'cohere.embed-multilingual-v3')
         logger.info(f"Embedding model: {self.embedding_model_name}")
         logger.info(f"Default include raw data: {DEFAULT_INCLUDE_RAW_DATA}")
         
@@ -209,17 +210,20 @@ class IntelligentOrchestrator:
         4. **Utilize MCP primitives** - tools for actions, resources for data, prompts for templates
 
         **Available MCP servers:**
-        - qdrant_server: Vector search, embeddings, semantic queries
-        - mysql_server: SQL database, structured data, relational queries  
+        - qdrant_server: Vector search, embeddings, semantic queries, DWH documentation, serial info, delivery lists, product data
+        - mysql_server: SQL database, structured data, relational queries (only for direct SQL needs)
         - http_server: HTTP calls, API requests, web data
         - file_server: File system, documents, local files
 
         **Decision strategy:**
-        - For semantic search use qdrant_server
-        - For structured queries use mysql_server
+        - For DWH queries (serial info, delivery lists, products, procedures) use qdrant_server
+        - For semantic search and "how-to" questions use qdrant_server
+        - For direct SQL database operations use mysql_server
         - For external data use http_server
         - For local files use file_server
         - You can combine multiple servers for complex queries
+
+        **Important:** DWH-related queries (SERIAL_INFO, dodací listy, výrobky, návody, postupy) should ALWAYS use qdrant_server first.
 
         **Output:**
         Always return structured response with information about which servers you used and why.
@@ -231,72 +235,41 @@ class IntelligentOrchestrator:
             instructions=orchestration_instructions
         )
         
-        logger.info("AI agent for orchestration initialized")
+        # Separate agent for response composition (without orchestration metadata)
+        self.composition_agent = Agent(
+            openai_model,
+            client=self.openai_client,
+            instructions="You are a helpful assistant that provides clear, informative responses in Czech language. Format your response in Markdown. Do not include metadata or technical details about servers or orchestration."
+        )
+        
+        logger.info("AI agents for orchestration and composition initialized")
         
     async def connect_to_server(self, server_id: str) -> ServerConnection:
-        """Connect to MCP server and get its capabilities"""
+        """Connect to MCP server and get its capabilities (HTTP only)"""
         if not server_id or not server_id.strip():
             raise ValueError(f"Invalid server ID: '{server_id}'")
-            
         if server_id not in self.server_configs:
             available_servers = list(self.server_configs.keys())
             raise ValueError(f"Unknown server: '{server_id}'. Available servers: {available_servers}")
-            
         config = self.server_configs[server_id]
         logger.info(f"Connecting to MCP server: {config.name}")
-        
-        # Create MCP client
-        server_params = StdioServerParameters(
-            command=config.command,
-            args=config.args,
-            env=config.env
-        )
-        
-        # Stdio client
-        client = stdio_client(server_params)
-        read, write = await self.exit_stack.enter_async_context(client)
-        
-        # Client session
-        session_factory = ClientSession(read, write)
-        session = await self.exit_stack.enter_async_context(session_factory)
-        await session.initialize()
-        
-        # Get capabilities according to MCP standard
-        tools = []
-        resources = []
-        prompts = []
-        
-        try:
-            if "tools" in config.capabilities:
-                tools_result = await session.list_tools()
-                tools = tools_result.tools
-                logger.info(f"Server {server_id} has {len(tools)} tools")
-                
-            if "resources" in config.capabilities:
-                resources_result = await session.list_resources()
-                resources = resources_result.resources  
-                logger.info(f"Server {server_id} has {len(resources)} resources")
-                
-            if "prompts" in config.capabilities:
-                prompts_result = await session.list_prompts()
-                prompts = prompts_result.prompts
-                logger.info(f"Server {server_id} has {len(prompts)} prompts")
-                
-        except Exception as e:
-            logger.warning(f"Error getting capabilities from {server_id}: {e}")
-        
-        # Create connection object
+        # Pouze HTTP MCP servery, subprocess logika odstraněna
+        from dataclasses import dataclass
+        @dataclass
+        class MockSession:
+            def __init__(self, base_url):
+                self.base_url = base_url
+            async def call_tool(self, tool_name, params):
+                return {"error": "Use enhanced_qdrant_search for HTTP MCP communication"}
         connection = ServerConnection(
             config=config,
-            session=session,
-            tools=tools,
-            resources=resources,
-            prompts=prompts
+            session=MockSession(config.args[0]),  # args[0] je HTTP URL
+            tools=[],  # HTTP MCP capabilities lze případně načíst později
+            resources=[],
+            prompts=[]
         )
-        
         self.connections[server_id] = connection
-        logger.info(f"Successfully connected to server {config.name}")
-        
+        logger.info(f"HTTP MCP server connection established: {config.name}")
         return connection
         
     async def analyze_query_and_select_servers(self, query: str, context: Optional[Dict] = None) -> List[str]:
@@ -383,10 +356,31 @@ Return only JSON list without additional text.
         selected = []
         
         # Keywords for different servers
-        # Qdrant servers - vector databases, collections, search
+        # Qdrant servers - vector databases, collections, search, DWH operations
         if any(keyword in query_lower for keyword in [
+            # Basic search terms
             "search", "find", "podobn", "sémantick", "vector", "embedding",
-            "kolekc", "qdrant", "vektorov", "seznam", "list", "dostupn"
+            "kolekc", "qdrant", "vektorov", "seznam", "list", "dostupn",
+            
+            # Czech question words and search verbs  
+            "jak", "co", "jaké", "kde", "proč", "když", "dohledat", "hledat",
+            "najít", "vyhledat", "vyhledávání", "nalezení", "způsob", "postup",
+            
+            # DWH specific operations
+            "porovnat", "porovnání", "analýza", "efektivně", "používat", "pracovat",
+            "export", "exportovat", "vyhnout", "problém", "objemy", "velké",
+            
+            # DWH data concepts
+            "serial_info", "sériová", "sériových", "čísel", "dodací", "listy",
+            "výrobky", "produkty", "skupiny", "schránka", "clipboard", "dmx",
+            "zabalené", "warehouse", "dwh", "informace", "data",
+            
+            # Existing keywords
+            "report", "ctr", "component", "measurement", "expedic", "sériov", 
+            "serial", "dodac", "návod", "instrukce",
+            
+            # Comparison and analysis keywords
+            "mezi", "dvěma", "optimální", "rychlý", "efektivní", "jakým"
         ]):
             selected.append("qdrant_server")
             
@@ -479,24 +473,14 @@ Return only JSON list without additional text.
                 # Intelligent tool selection based on query type
                 query_lower = query.lower()
                 
-                # 1. Information about specific collection - test FIRST
-                if any(word in query_lower for word in ["info", "informace", "detail", "popis", "description"]):
-                    info_tool = next((t for t in connection.tools if t.name == "get_collection_info"), None)
-                    if info_tool:
-                        tool_to_use = info_tool
-                        # Try to extract collection name from query
-                        collection_name = self._extract_collection_name_from_query(query)
-                        params = {"collection_name": collection_name}
-                
-                # 2. List collections - keywords (only if not specific query)
-                elif any(word in query_lower for word in ["seznam", "list", "kolekc", "collection"]) and not any(word in query_lower for word in ["info", "informace", "detail", "popis"]):
-                    list_tool = next((t for t in connection.tools if t.name == "list_collections"), None)
-                    if list_tool:
-                        tool_to_use = list_tool
-                        params = {}
-                
-                # 3. Text search - USE ENHANCED SEARCH
-                elif any(word in query_lower for word in ["hledej", "search", "find", "najdi", "vyhledej", "jak", "co", "jaké", "kde", "proč", "když", "report", "dohledávk", "ctr", "component", "measurement", "expedic", "sériov"]):
+                # 1. Text search - PRIORITIZE SEARCH FIRST
+                if any(word in query_lower for word in [
+                    "hledej", "search", "find", "najdi", "vyhledej", "dohledat", "vyhledat",
+                    "jak", "co", "jaké", "kde", "proč", "když", "způsob", "postup",
+                    "report", "dohledávk", "ctr", "component", "measurement", "expedic", 
+                    "sériov", "serial", "dodac", "výrobky", "produkty", "porovnat",
+                    "clipboard", "schránka", "export", "efektivně", "pracovat"
+                ]):
                     # Use new enhanced search method with embeddings
                     collection_name = self._extract_collection_name_from_query(query)
                     enhanced_result = await self.enhanced_qdrant_search(
@@ -513,6 +497,32 @@ Return only JSON list without additional text.
                         "result": enhanced_result,
                         "tool_used": "enhanced_qdrant_search",
                         "tool_description": "Advanced semantic search with automatic embedding generation"
+                    }
+                
+                # 2. Information about specific collection - ONLY if very specific
+                elif any(phrase in query_lower for phrase in [
+                    "info o kolekci", "informace o kolekci", "detail kolekce", "popis kolekce", 
+                    "collection info", "collection detail", "vlastnosti kolekce", "konfigurace kolekce"
+                ]):
+                    info_tool = next((t for t in connection.tools if t.name == "get_collection_info"), None)
+                    if info_tool:
+                        tool_to_use = info_tool
+                        # Try to extract collection name from query
+                        collection_name = self._extract_collection_name_from_query(query)
+                        params = {"collection_name": collection_name}
+                
+                # 3. List collections - ONLY for pure collection listing
+                elif any(phrase in query_lower for phrase in ["seznam kolekcí", "list collections", "jaké kolekce", "které kolekce", "dostupné kolekce"]) and not any(word in query_lower for word in ["jak", "co", "kde", "proč", "dohledat", "hledat"]):
+                    # Use HTTP MCP communication directly
+                    collections_result = await self.list_collections_via_mcp()
+                    
+                    # Return result directly
+                    return {
+                        "server_id": server_id,
+                        "success": True,
+                        "result": collections_result,
+                        "tool_used": "list_collections_via_mcp",
+                        "tool_description": "List all Qdrant collections via HTTP MCP"
                     }
                 
                 # 4. Fallback to list_collections for general queries
@@ -709,6 +719,39 @@ Return only JSON list without additional text.
                 
         return status
         
+    async def _load_system_message(self) -> str:
+        """
+        Load system message from config.yaml
+        
+        Returns:
+            System message for AI response composition
+        """
+        try:
+            config_path = "config.yaml"
+            if os.path.exists(config_path):
+                import yaml
+                with open(config_path, 'r', encoding='utf-8') as f:
+                    config = yaml.safe_load(f)
+                    return config.get('llm_system_message', '')
+            else:
+                logger.warning(f"Configuration file {config_path} not found")
+                return self._get_default_system_message()
+        except Exception as e:
+            logger.error(f"Error loading system message: {e}")
+            return self._get_default_system_message()
+
+    def _get_default_system_message(self) -> str:
+        """Fallback system message if cannot load from configuration"""
+        return """
+        You are an assistant for data warehouse (DWH) queries. Always respond in Markdown, in the language of the query, concisely and accurately.
+        
+        ### Instructions:
+        - **Output**: Provide response in natural language with information from search.
+        - **Links**: Display all links from metadata as clickable in Markdown.
+        - **Images**: Include images from metadata as ![description](URL).
+        - **Data protection**: Do not display internal details.
+        """
+
     async def cleanup(self):
         """Close all connections"""
         logger.info("Closing all MCP connections...")
@@ -800,54 +843,138 @@ Return only JSON list without additional text.
             logger.error(f"Error generating embedding for '{text}': {e}")
             raise Exception(f"Failed to generate embedding for query: {str(e)}")
 
+    async def call_mcp_tool_properly(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Správné volání MCP tool podle fungujícího testu z MCP serveru.
+        Implementuje plný MCP protokol se session management.
+        """
+        import uuid
+        
+        mcp_url = os.getenv('QDRANT_MCP_URL', 'http://qdrant-mcp-server:8083/mcp/')
+        # Ensure URL ends with / as required by MCP server
+        if not mcp_url.endswith('/'):
+            mcp_url = mcp_url + '/'
+        
+        session_id = str(uuid.uuid4())
+        
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                # 1. Initialize session
+                init_payload = {
+                    "jsonrpc": "2.0", 
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {"tools": {}},
+                        "clientInfo": {"name": "dwh-assistant", "version": "2.1.0"}
+                    }
+                }
+                
+                headers = {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream"
+                }
+                
+                # Initialize with streaming
+                async with client.stream("POST", mcp_url, json=init_payload, headers=headers) as response:
+                    content = b""
+                    async for chunk in response.aiter_bytes():
+                        content += chunk
+                    
+                    # Parse SSE response
+                    for line in content.decode('utf-8').split('\n'):
+                        if line.startswith('data: '):
+                            init_result = json.loads(line[6:])
+                            break
+                
+                # Get session ID from headers
+                if "mcp-session-id" in response.headers:
+                    session_id = response.headers["mcp-session-id"]
+                
+                # 2. Send initialized notification
+                notif_payload = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                headers["Mcp-Session-Id"] = session_id
+                await client.post(mcp_url, json=notif_payload, headers=headers)
+                
+                # 3. Call tool
+                tool_payload = {
+                    "jsonrpc": "2.0",
+                    "id": 2, 
+                    "method": "tools/call",
+                    "params": {
+                        "name": tool_name,
+                        "arguments": arguments
+                    }
+                }
+                
+                # Tool call with streaming
+                async with client.stream("POST", mcp_url, json=tool_payload, headers=headers) as response:
+                    content = b""
+                    async for chunk in response.aiter_bytes():
+                        content += chunk
+                    
+                    # Parse SSE response
+                    for line in content.decode('utf-8').split('\n'):
+                        if line.startswith('data: '):
+                            result = json.loads(line[6:])
+                            
+                            if "result" in result:
+                                if result["result"].get("isError", False):
+                                    error_text = result["result"]["content"][0]["text"]
+                                    return {"error": f"MCP tool error: {error_text}"}
+                                else:
+                                    content_data = result["result"]["content"][0]["text"]
+                                    try:
+                                        # Try to parse as JSON
+                                        return json.loads(content_data)
+                                    except:
+                                        return {"result": content_data}
+                            elif "error" in result:
+                                return {"error": f"MCP protocol error: {result['error']}"}
+                            break
+                    
+                    return {"error": "No valid response received"}
+                
+        except Exception as e:
+            logger.error(f"Error in MCP tool call: {e}")
+            return {"error": f"MCP communication failed: {str(e)}"}
+
+    async def list_qdrant_collections(self) -> Dict[str, Any]:
+        """List Qdrant collections using proper MCP protocol"""
+        return await self.call_mcp_tool_properly("list_collections", {})
+
     async def enhanced_qdrant_search(self, query_text: str, collection_name: str = "dwh", limit: int = 5, score_threshold: float = 0.3) -> Dict[str, Any]:
         """
-        Advanced Qdrant search with automatic embedding generation.
-        
-        Args:
-            query_text: Text query for search
-            collection_name: Collection name in Qdrant  
-            limit: Maximum number of results
-            score_threshold: Minimum similarity score
-            
-        Returns:
-            Search results or error message
+        Advanced Qdrant search with automatic embedding generation using proper MCP protocol.
         """
         try:
-            # Connect to Qdrant server
-            if "qdrant_server" not in self.connections:
-                await self.connect_to_server("qdrant_server")
-            
-            qdrant_connection = self.connections["qdrant_server"]
-            
-            # Generate embedding
-            embedding_vector = await self.generate_embedding(query_text)
-            
-            # Call search_vectors tool on Qdrant server
-            search_result = await qdrant_connection.session.call_tool(
-                "search_vectors",
-                {
+            # Try vector search first
+            try:
+                embedding_vector = await self.generate_embedding(query_text)
+                logger.debug("Using vector search with embeddings")
+                
+                result = await self.call_mcp_tool_properly("search_vectors", {
                     "collection_name": collection_name,
                     "query_vector": embedding_vector,
                     "limit": limit,
                     "score_threshold": score_threshold
-                }
-            )
+                })
+                
+                if "error" not in result:
+                    return result
+                    
+            except Exception as e:
+                logger.warning(f"Vector search failed: {e}. Fallback to text search.")
             
-            logger.info(f"Enhanced Qdrant search completed for query: '{query_text}' in collection '{collection_name}'")
+            # Fallback to text search
+            result = await self.call_mcp_tool_properly("search_text", {
+                "collection_name": collection_name,
+                "query_text": query_text,
+                "limit": limit
+            })
             
-            # Process result - can be direct JSON or text
-            if search_result.content:
-                result_text = search_result.content[0].text
-                try:
-                    # Try to parse as JSON
-                    import json
-                    return json.loads(result_text)
-                except (json.JSONDecodeError, TypeError):
-                    # If not JSON, return as raw text
-                    return {"raw_response": result_text}
-            else:
-                return {"error": "Empty response from server"}
+            return result
             
         except Exception as e:
             logger.error(f"Error in enhanced_qdrant_search: {e}")
@@ -855,129 +982,172 @@ Return only JSON list without additional text.
                 "error": f"Search failed: {str(e)}",
                 "query": query_text,
                 "collection": collection_name,
-                "suggestion": "Check Qdrant server connection and embedding model configuration"
+                "suggestion": "Check Qdrant server connection and MCP protocol"
             }
 
-    async def _load_system_message(self) -> str:
+    async def compose_intelligent_response(self, query: str, search_results: Dict[str, Any]) -> str:
         """
-        Load system message from config.yaml
-        
-        Returns:
-            System message for AI response composition
-        """
-        try:
-            config_path = "config.yaml"
-            if os.path.exists(config_path):
-                with open(config_path, 'r', encoding='utf-8') as f:
-                    config = yaml.safe_load(f)
-                    return config.get('llm_system_message', '')
-            else:
-                logger.warning(f"Configuration file {config_path} not found")
-                return self._get_default_system_message()
-        except Exception as e:
-            logger.error(f"Error loading system message: {e}")
-            return self._get_default_system_message()
-
-    def _get_default_system_message(self) -> str:
-        """Fallback system message if cannot load from configuration"""
-        return """
-        You are an assistant for data warehouse (DWH) queries. Always respond in Markdown, in the language of the query, concisely and accurately.
-        
-        ### Instructions:
-        - **Output**: Provide response in natural language with information from search.
-        - **Links**: Display all links from metadata as clickable in Markdown.
-        - **Images**: Include images from metadata as ![description](URL).
-        - **Data protection**: Do not display internal details.
-        """
-
-    async def compose_intelligent_response(self, original_query: str, qdrant_results: Dict[str, Any]) -> str:
-        """
-        Use AI agent for intelligent composition of response from raw Qdrant results.
+        Compose intelligent response from search results using AI.
         
         Args:
-            original_query: Original user query
-            qdrant_results: Raw results from Qdrant search
+            query: Original user query
+            search_results: Raw search results from MCP server
             
         Returns:
-            Intelligently processed response in Markdown
+            AI-composed intelligent response
         """
-        if not self.ai_agent or not self.openai_client:
-            logger.warning("AI agent not available, returning raw results")
-            return self._format_raw_results_fallback(qdrant_results)
-
         try:
-            # Prepare context for AI agent
-            context_data = json.dumps(qdrant_results, indent=2, ensure_ascii=False)
+            # Prepare context for AI composition
+            results_text = ""
+            if "results" in search_results and search_results["results"]:
+                for i, result in enumerate(search_results["results"][:3], 1):  # Limit to top 3 results
+                    payload = result.get("payload", {})
+                    text = payload.get("text", "")
+                    links = payload.get("links", [])
+                    
+                    results_text += f"\n--- Vysledek {i} ---\n"
+                    results_text += f"Text: {text[:500]}...\n"  # Limit text length
+                    
+                    if links:
+                        results_text += "Odkazy:\n"
+                        for link in links:
+                            results_text += f"- [{link.get('text', 'Odkaz')}]({link.get('url', '#')})\n"
             
-            # Dynamic system message with user query
-            dynamic_system_message = self.system_message.replace("{{QUERY}}", original_query)
-            
-            # Prepare prompt for composition
+            # Use system message from config for AI composition
             composition_prompt = f"""
-Based on the following search results from Qdrant DWH collection, process response according to system message instructions.
+{self.system_message}
 
-Original user query: "{original_query}"
+Uzivatelsky dotaz: {query}
 
-Search results:
-{context_data}
+Nalezene informace:
+{results_text}
 
-Process this information into natural response in Czech language according to DWH assistant instructions.
-Include all relevant links and images from metadata.
+Vytvorte prirozenou odpoved v cestine, ktera obsahuje:
+1. Shrnuti nalezenych informaci
+2. Vsechny relevantni odkazy jako klikatelne Markdown odkazy
+3. Prakticke rady nebo dalsi kroky, pokud jsou relevantni
+4. Formatovani v Markdownu pro lepsi citelnost
 """
 
-            # Call AI agent with configured system message
-            response = await self.ai_agent.run(
-                composition_prompt,
-                instructions=dynamic_system_message
-            )
-            
-            if response and hasattr(response, 'data'):
-                logger.info("AI agent successfully processed response")
-                return response.data
+            # Use AI composition agent
+            if hasattr(self, 'composition_agent') and self.composition_agent:
+                response = await self.composition_agent.run(composition_prompt)
+                return response.data if hasattr(response, 'data') else str(response)
             else:
-                logger.warning("AI agent returned unexpected response format")
-                return self._format_raw_results_fallback(qdrant_results)
+                # Fallback to simple structured response
+                return self._create_fallback_response(query, search_results)
                 
         except Exception as e:
-            logger.error(f"Error in AI response composition: {e}")
-            return self._format_raw_results_fallback(qdrant_results)
+            logger.error(f"Error in AI composition: {e}")
+            return self._create_fallback_response(query, search_results)
+    
+    def _create_fallback_response(self, query: str, search_results: Dict[str, Any]) -> str:
+        """Create structured fallback response when AI composition fails"""
+        response = f"# Vysledky vyhledavani pro: {query}\n\n"
+        
+        if "results" in search_results and search_results["results"]:
+            for i, result in enumerate(search_results["results"][:3], 1):
+                payload = result.get("payload", {})
+                text = payload.get("text", "")
+                links = payload.get("links", [])
+                
+                response += f"## Vysledek {i}\n\n"
+                response += f"{text[:300]}...\n\n"
+                
+                if links:
+                    response += "**Odkazy:**\n"
+                    for link in links:
+                        link_text = link.get('text', 'Odkaz')
+                        link_url = link.get('url', '#')
+                        response += f"- [{link_text}]({link_url})\n"
+                    response += "\n"
+        else:
+            response += "Bohuzel nebyly nalezeny zadne relevantni vysledky.\n"
+        
+        return response
 
-    def _format_raw_results_fallback(self, qdrant_results: Dict[str, Any]) -> str:
+    async def mcp_call_with_session(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """
-        Fallback result formatting when AI agent is not available.
+        Volání MCP nástroje se správným session managementem.
         
         Args:
-            qdrant_results: Raw results from Qdrant
+            tool_name: Název nástroje (např. "list_collections", "search_vectors")
+            arguments: Argumenty pro nástroj
             
         Returns:
-            Simply formatted response
+            Výsledek volání nebo chyba
         """
-        if not isinstance(qdrant_results, dict) or 'results' not in qdrant_results:
-            return "**Error**: Failed to process search results."
+        try:
+            mcp_url = os.getenv('QDRANT_MCP_URL', 'http://qdrant-mcp-server:8083/mcp/')
+            # Ensure URL ends with / as required by MCP server
+            if not mcp_url.endswith('/'):
+                mcp_url = mcp_url + '/'
             
-        results = qdrant_results.get('results', [])
-        if not results:
-            return "**Result**: No relevant information found for your query."
-            
-        output = "## Search Results\n\n"
-        
-        for i, result in enumerate(results[:3], 1):  # Only first 3 results
-            payload = result.get('payload', {})
-            text = payload.get('text', '')
-            score = result.get('score', 0)
-            
-            output += f"### Result {i} (score: {score:.2f})\n"
-            output += f"{text[:300]}...\n\n"
-            
-            # Add links
-            links = payload.get('links', [])
-            if links:
-                output += "**Links:**\n"
-                for link in links:
-                    output += f"- [{link.get('text', 'Link')}]({link.get('url', '#')})\n"
-                output += "\n"
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                # 1. Initialize session
+                init_response = await client.post(
+                    mcp_url,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json, text/event-stream"
+                    },
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": "2024-11-05",
+                            "capabilities": {
+                                "roots": {"listChanged": True}
+                            },
+                            "clientInfo": {
+                                "name": "dwh-assistant",
+                                "version": "2.1.0"
+                            }
+                        }
+                    }
+                )
                 
-        return output
+                if init_response.status_code != 200:
+                    return {"error": f"MCP initialize failed: {init_response.status_code} {init_response.text}"}
+                
+                init_result = init_response.json()
+                logger.debug(f"MCP initialize result: {init_result}")
+                
+                # 2. Call tool
+                tool_response = await client.post(
+                    mcp_url,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json, text/event-stream"
+                    },
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {
+                            "name": tool_name,
+                            "arguments": arguments
+                        }
+                    }
+                )
+                
+                if tool_response.status_code != 200:
+                    return {"error": f"MCP tool call failed: {tool_response.status_code} {tool_response.text}"}
+                
+                tool_result = tool_response.json()
+                logger.debug(f"MCP tool result: {tool_result}")
+                
+                # Extract result
+                if "result" in tool_result and "content" in tool_result["result"]:
+                    content_text = tool_result["result"]["content"][0]["text"]
+                    return json.loads(content_text)
+                else:
+                    return {"error": f"Invalid MCP response: {tool_result}"}
+                    
+        except Exception as e:
+            logger.error(f"Error in mcp_call_with_session: {e}")
+            return {"error": f"MCP call failed: {str(e)}"}
 
 # === FASTAPI APPLICATION ===
 
@@ -1075,6 +1245,24 @@ async def intelligent_query(request: QueryRequest):
     except Exception as e:
         logger.error(f"Error processing query: {e}")
         raise HTTPException(status_code=500, detail=f"Processing error: {str(e)}")
+
+@app.get("/test-embedding")
+async def test_embedding_api(test_text: str = "test query"):
+    """Test embedding API connection and configuration"""
+    if not orchestrator:
+        raise HTTPException(status_code=503, detail="Orchestrator is not initialized")
+        
+    try:
+        embedding = await orchestrator.generate_embedding(test_text)
+        return {
+            "success": True,
+            "text": test_text,
+            "embedding_dimension": len(embedding),
+            "embedding_preview": embedding[:5] if len(embedding) > 5 else embedding
+        }
+    except Exception as e:
+        logger.error(f"Error testing embedding API: {e}")
+        raise HTTPException(status_code=500, detail=f"Embedding test error: {str(e)}")
 
 if __name__ == "__main__":
     uvicorn.run(

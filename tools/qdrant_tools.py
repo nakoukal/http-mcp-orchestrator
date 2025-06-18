@@ -11,8 +11,8 @@ import os
 from typing import List, Dict, Any
 from pydantic import Field
 from dotenv import load_dotenv
-# Import server for tool registration
-from servers.qdrant_server import server
+# NOTE: Server import removed - using HTTP-only communication now
+# Tools communicate directly with HTTP MCP server endpoints
 
 # Load .env file
 load_dotenv()
@@ -302,21 +302,5 @@ async def _perform_qdrant_search(
         logger.error(f"❌ Error searching via MCP: {e}")
         return f"Error searching database: {str(e)}"
 
-
-@server.tool()
-async def search_qdrant_collection(
-    search_query: str = Field(..., description="Query to search in the collection."),
-    collection_name: str = Field(default_factory=lambda: QDRANT_COLLECTION_NAME, description=f"Name of collection to search in. Default: {os.getenv('QDRANT_COLLECTION_NAME', 'dwh')}"),
-    top_k: int = Field(4, description="Number of most similar documents to find.")
-) -> str:
-    """
-    Search for relevant documents in specified Qdrant collection using external MCP server. 
-    Uses collection name from QDRANT_COLLECTION_NAME environment variable by default.
-    Use this tool for queries related to stored documents.
-    Example: 'What are the definitions for sales?', 'Where can I find customer report?', 'How is churn rate calculated?'
-    """
-    # Get context using server.get_context()
-    context = server.get_context()
-    deps = context.request_context.lifespan_context
-    
-    return await _perform_qdrant_search(deps, search_query, collection_name, top_k)
+# NOTE: Původní @server.tool() funkce odstraněna
+# Nyní komunikujeme přímo s HTTP MCP serverem přes gateway.py orchestrator

@@ -3,18 +3,36 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Duplicitní a dočasné soubory (zabránění obnovení VS Code)
-gateway_fixed.py
-gateway_new.py
-gateway_simple.py
-gateway_single_session.py
-intelligent_orchestrator.py
-README_new.md
-run_manual_tests_fixed.sh
-run_manual_tests_new.sh
-run_manual_tests_simple.sh
-run_manual_tests_single_session.sh
-servers/qdrant_server_pure.py
+# Environment files (keep .env.local for local development)
+.env
+.env.local
+
+# Logs
+logs/
+*.log
+
+# Cache directories
+.pytest_cache/
+*/__pycache__/
+
+# Temporary files
+test_response.json
+*.tmp
+*.temp
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Docker volumes (if using local volumes)
+data/
+volumes/
 
 # C extensions
 *.so

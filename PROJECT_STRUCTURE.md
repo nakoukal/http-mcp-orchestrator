@@ -1,24 +1,31 @@
-# DWH Assistant - Project Structure
+# DWH Assistant - Project Structure (HTTP-Only Architecture)
 
-## 📁 Project Organization
+## 📁 Simplified Project Organization
 
 ```
 dwh-assistant/
-├── README.md                    # Main documentation (English)
+├── README.md                    # Main documentation
 ├── config.yaml                  # Configuration (Czech system messages)
-├── gateway.py                   # Main DWH Assistant application
+├── gateway.py                   # AI orchestrator (HTTP-only MCP communication)
+├── openwebui_fnc.py            # OpenWebUI integration pipe
 ├── requirements.txt             # Python dependencies
-├── Dockerfile.dwh-assistant     # Docker configuration
+├── Dockerfile                   # Container configuration
+├── .env                        # Production environment (Docker)
+├── .env.local                  # Local development environment
+├── run_local.sh                # Local development script
 │
-├── scripts/                     # All shell scripts
-│   ├── run_gateway.sh          # Start DWH Assistant with logging
+├── scripts/                     # Container management scripts
+│   ├── build_containers.sh     # Build Docker containers
+│   ├── run_containers.sh       # Run Docker containers
+│   ├── stop_containers.sh      # Stop Docker containers
+│   ├── run_gateway.sh          # Start gateway with logging
 │   ├── run_manual_tests.sh     # Run manual HTTP API tests
 │   ├── run_tests.sh            # Run all pytest tests
 │   ├── simple_api_test.sh      # Simple API functionality test
 │   └── simple_ctr_test.sh      # CTR-specific DWH tests
 │
-├── servers/                     # MCP servers
-│   └── qdrant_server.py        # Qdrant MCP server implementation
+├── servers/                     # HTTP MCP servers (containerized)
+│   └── qdrant_server_http.py   # Standalone HTTP MCP server for Qdrant
 │
 ├── tools/                       # Helper tools and utilities
 │   └── qdrant_tools.py         # Qdrant integration tools
@@ -36,18 +43,31 @@ dwh-assistant/
     └── dwh_assistant_production.log # Production logs
 ```
 
-## 🚀 Quick Start
+## 🐳 Container Architecture
 
-### 1. Start DWH Assistant
-```bash
-cd scripts/
-./run_gateway.sh
+### HTTP-Only Communication
+```
+dwh-assistant:8090 (orchestrator) → HTTP → qdrant-mcp-server:8083
+                                  ↓
+                                  HTTP → future-mcp-servers
 ```
 
-### 2. Run Tests
+## 🚀 Quick Start
+
+### 1. Container Deployment (Recommended)
 ```bash
-# Simple API test
-./simple_api_test.sh
+# Build and run containers
+./scripts/build_containers.sh
+./scripts/run_containers.sh
+
+# Check status
+docker ps | grep dwh
+```
+
+### 2. Local Development
+```bash
+# Start local development
+./run_local.sh
 
 # CTR-specific test
 ./simple_ctr_test.sh
@@ -56,23 +76,24 @@ cd scripts/
 ./run_tests.sh
 ```
 
-### 3. API Usage
+### 3. API Testing
 ```bash
-# List collections
+# Test HTTP MCP communication
 curl -X POST http://localhost:8090/query \
   -H "Content-Type: application/json" \
   -d '{"text": "What collections do we have in database?"}'
 
-# Collection info
+# Test vector search
 curl -X POST http://localhost:8090/query \
   -H "Content-Type: application/json" \
-  -d '{"text": "Information about dwh collection"}'
+  -d '{"text": "Jak exportovat data z DWH?"}'
 ```
 
-## 📋 Project Status
+## 📋 Architecture Status
 
-✅ **COMPLETED:**
-- Complete English translation of all documentation and code comments
+✅ **HTTP-ONLY ARCHITECTURE COMPLETED:**
+- ✅ Removed stdio/subprocess dependencies
+- ✅ Pure HTTP communication between containers
 - Proper project structure with organized directories
 - All functionality tested and working
 - Czech user interface preserved in config.yaml

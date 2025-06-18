@@ -139,8 +139,8 @@ async def test_tools_with_session(session, base_url, endpoint, session_id=None):
     tools_request = {
         "jsonrpc": "2.0",
         "id": 2,
-        "method": "tools/list"
-        # Podle MCP spec, tools/list nemusí mít params
+        "method": "tools/list",
+        "params": {}  # Přidáváme prázdný params objekt podle MCP spec
     }
     
     logger.info("📤 Posílám tools/list request jako nový POST...")

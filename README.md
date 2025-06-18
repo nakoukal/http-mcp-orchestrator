@@ -1,69 +1,162 @@
 # DWH Assistant - Data Warehouse Assistant
 
-Intelligent assistant for data warehouse (DWH) queries with MCP protocol integration, Redmine API, SMTP and MySQL database.
+Intelligent assistant for data warehouse (DWH) queries with **HTTP-only MCP protocol** integration, fully containerized with Docker support.
 
-## 🏗️ DWH Assistant Architecture
+## 🏗️ Simplified HTTP-Only Architecture
 
 ```
-Client → DWH Assistant (AI Agent) → MCP Qdrant Server → Qdrant DB
+Client → DWH Assistant (AI Orchestrator) → HTTP → MCP Qdrant Server → Qdrant DB
                     ↓
-                MySQL/Redmine/SMTP
+                HTTP → Future MCP Servers (MySQL/File/HTTP)
 ```
 
 **Components:**
-- **DWH Assistant (`gateway.py`)**: Main AI assistant for query processing
-- **MCP Qdrant Server**: External MCP server for vector search
-- **Database integrations**: MySQL, Redmine API, SMTP for advanced features
-- **Communication**: MCP protocol over HTTP endpoint
+- **DWH Assistant (`gateway.py`)**: AI orchestrator with intelligent server selection
+- **MCP Qdrant Server (`qdrant_server_http.py`)**: Standalone HTTP MCP server for vector search  
+- **HTTP Communication**: Pure HTTP/REST API communication (no stdio/subprocess)
+- **Containerized**: All components run as independent Docker containers
+- **OpenWebUI Integration**: Custom pipe for seamless chat interface
+
+## 🐳 Docker Deployment (Production Ready)
+
+The DWH Assistant uses simplified HTTP-only architecture - no subprocess dependencies.
+
+### Quick Start
+
+```bash
+# Build and run all containers
+./scripts/build_containers.sh
+./scripts/run_containers.sh
+
+# Stop containers
+./scripts/stop_containers.sh
+```
+
+### Manual Docker Build
+
+```bash
+docker build -t dwh-assistant:latest .
+```
+
+### Container Configuration
+
+**Environment Variables (.env):**
+```bash
+# AI Configuration
+OPENAI_API_KEY=sk-ai-gateway-prod-xxx
+OPENAI_MODEL_NAME=anthropic.claude-3-5-sonnet-20240620-v1:0
+OPENAI_BASE_URL=https://ai-gateway.vitesco.io/v1
+EMBEDDING_MODEL=cohere.embed-multilingual-v3
+
+# Qdrant Configuration (HTTP endpoints for containers)
+QDRANT_URL=http://qdrant:6333
+QDRANT_API_KEY=your_qdrant_api_key
+QDRANT_COLLECTION_NAME=dwh
+QDRANT_MCP_URL=http://qdrant-mcp-server:8083/mcp/
+
+# Future MCP Servers (HTTP endpoints)
+MYSQL_MCP_URL=http://mysql-mcp-server:8084/mcp/
+HTTP_MCP_URL=http://http-mcp-server:8085/mcp/
+FILE_MCP_URL=http://file-mcp-server:8086/mcp/
+
+# Debug Configuration
+DEBUG_MODE=true
+INCLUDE_RAW_DATA=false
+```
+
+**⚠️ Architecture:** Pure **HTTP communication** between containers - no stdio/subprocess dependencies.
+
+### Manual Container Run
+
+```bash
+docker run -d \
+  --name dwh-assistant \
+  --network mynet \
+  -p 8090:8090 \
+  --env-file .env \
+  dwh-assistant:latest
+```
+
+### Container Network Architecture
+
+```bash
+# Create Docker network
+docker network create mynet
+
+# Container communication (HTTP only):
+# dwh-assistant:8090 → qdrant-mcp-server:8083 (HTTP MCP)
+# qdrant-mcp-server:8083 → qdrant:6333 (Qdrant API)
+```
+
+### Integration with OpenWebUI
+
+When using with OpenWebUI:
+- **OpenWebUI**: Run in host mode (`--net=host`) 
+- **DWH Assistant**: Run in Docker network, exposed on `localhost:8090`
+- **Communication**: OpenWebUI connects to `http://localhost:8090`
 
 ## 🚀 Features
 
-### DWH Assistant
-- ✅ Vector search in Qdrant database via MCP protocol
-- ✅ Local embedding generation (Cohere multilingual-v3)
-- ✅ Intelligent query processing in Czech
-- ✅ Integration with external MCP Qdrant server
-- 🔄 MySQL forms for query submission
-- 🔄 Redmine API for task creation
-- 🔄 SMTP notifications for completed tasks
-- ✅ Structured orchestration metadata
-- ✅ Fallback heuristics for offline use
+### DWH Assistant - HTTP-Only Architecture ✅
+- ✅ **HTTP-only MCP communication** - no subprocess dependencies
+- ✅ **Intelligent AI orchestrator** with automatic server selection
+- ✅ **Vector search** in Qdrant database via HTTP MCP server
+- ✅ **Embedding generation** (Cohere multilingual-v3) with fallback
+- ✅ **Production containerized** with proper networking
+- ✅ **Clean response composition** (no technical metadata in user responses)
+- ✅ **OpenWebUI integration** via custom pipe
+- 🔄 MySQL forms for query submission (planned)
+- 🔄 Redmine API for task creation (planned)
+- 🔄 SMTP notifications for completed tasks (planned)
 
-### Qdrant MCP Server  
-- ✅ 4 MCP tools: `search_vectors`, `search_text`, `list_collections`, `get_collection_info`
-- ✅ 1 MCP resource: `collections_resource` 
-- ✅ 3 MCP prompts: `vector_search_prompt`, `collection_analysis_prompt`, `qdrant_help_prompt`
-- ✅ Full MCP compliance without embedded AI agent
+### HTTP MCP Server Architecture  
+- ✅ **Standalone `qdrant_server_http.py`**: Pure HTTP MCP server (no stdio dependencies)
+- ✅ **4 core operations**: `search_vectors`, `search_text`, `list_collections`, `get_collection_info`
+- ✅ **REST API endpoints**: `/mcp/call_tool`, `/collections`, `/search`, `/health`
+- ✅ **Container-ready**: Direct Qdrant integration, port 8083
+- ✅ **MCP compliance**: Standard tool call interface via HTTP
 
 ### OpenWebUI Integration
-- ✅ Custom pipe for seamless chat integration
-- ✅ Automatic DWH Assistant orchestrator communication
-- ✅ Czech language responses with Markdown formatting
-- ✅ Configurable debug and production modes
-- 📋 See [OPENWEBUI_INTEGRATION.md](OPENWEBUI_INTEGRATION.md) for details
+- ✅ **Custom pipe** for seamless chat integration
+- ✅ **Automatic DWH Assistant** orchestrator communication
+- ✅ **Czech language responses** with Markdown formatting
+- ✅ **Configurable debug** and production modes
+- ✅ **Host-mode compatibility** with containerized backend
+- 📋 See [OPENWEBUI_INTEGRATION.md](OPENWEBUI_INTEGRATION.md) for setup details
 
-## 📦 Files
+## 📦 Project Structure
 
-### Main components
-- `gateway.py` - Intelligent MCP orchestrator (main gateway)
-- `servers/qdrant_server.py` - Clean Qdrant MCP server
-- `openwebui_fnc.py` - OpenWebUI pipe integration
+```
+dwh-assistant/
+├── gateway.py                 # Main AI orchestrator
+├── openwebui_fnc.py          # OpenWebUI pipe integration
+├── config.yaml               # System prompts and configuration
+├── requirements.txt          # Python dependencies
+├── Dockerfile               # Container configuration
+├── .env                     # Production environment (Docker)
+├── .env.local              # Local development environment
+├── run_local.sh            # Local development script
+├── test_openwebui_pipe.py  # Integration testing
+├── servers/
+│   └── qdrant_server_http.py # HTTP MCP server for Qdrant (standalone)
+├── scripts/
+│   ├── build_containers.sh # Docker build script
+│   ├── run_containers.sh   # Docker run script
+│   └── stop_containers.sh  # Docker stop script
+├── tests/                  # Unit tests
+└── tools/                  # Utility tools
+```
 
-### Documentation
-- `OPENWEBUI_INTEGRATION.md` - Complete OpenWebUI setup guide
-- `PROJECT_STRUCTURE.md` - Project organization overview
+### Key Files
+- **`gateway.py`**: Intelligent MCP orchestrator with dual AI agents (HTTP-only communication)
+- **`openwebui_fnc.py`**: OpenWebUI pipe for chat interface
+- **`servers/qdrant_server_http.py`**: Standalone HTTP MCP server for Qdrant
+- **`Dockerfile`**: Production-ready container configuration
+- **`.env` vs `.env.local`**: Environment separation for Docker vs local development
 
-### Deprecated/Reference
-- `gateway_deprecated.py` - Old gateway (for reference)
-- `servers/qdrant_server_old_backup.py` - Original server with embedded agent
+## 🔧 Local Development
 
-### Tests and tools
-- `test_intelligent_orchestrator.sh` - Comprehensive orchestrator test
-- `test_qdrant_connection.sh` - Qdrant connection test
-
-## 🔧 Setup
-
-### 1. Environment
+### Prerequisites
 ```bash
 # Create virtual environment
 python -m venv myenv
@@ -73,42 +166,49 @@ source myenv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Configuration
-Create `.env` file:
+### Local Configuration
+Create `.env.local` for local development:
 ```bash
 # AI Configuration
 OPENAI_API_KEY=your_openai_api_key
-OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL_NAME=gpt-4
+OPENAI_BASE_URL=https://ai-gateway.vitesco.io/v1
+OPENAI_MODEL_NAME=anthropic.claude-3-5-sonnet-20240620-v1:0
+EMBEDDING_MODEL=cohere.embed-multilingual-v3
 
-# Qdrant Configuration
+# Qdrant Configuration (localhost for local development)
 QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=your_qdrant_key
 QDRANT_COLLECTION_NAME=dwh
+QDRANT_MCP_URL=http://localhost:8083/mcp/
 
-# Response Configuration
-INCLUDE_RAW_DATA=false     # Production: false, Debug: true
-DEBUG_MODE=false
+# Debug Configuration
+DEBUG_MODE=true
+INCLUDE_RAW_DATA=false
 ```
 
-### 3. Start Gateway
+### Run Locally
 ```bash
-# Start intelligent orchestrator
+# Run local development server on port 8091
+./run_local.sh
+
+# Or manually:
 python gateway.py
 ```
 
-Gateway runs on `http://localhost:8090`
+Local server runs on `http://localhost:8091` (different from Docker port to avoid conflicts).
 
-### 4. Testing
+### Testing
 ```bash
-# Comprehensive test
-bash scripts/simple_api_test.sh
+# Test OpenWebUI pipe integration
+python test_openwebui_pipe.py
 
-# CTR specific test
-bash scripts/simple_ctr_test.sh
+# Test embedding API
+curl "http://localhost:8090/test-embedding?test_text=hello%20world"
 
-# Run all pytest tests
-bash scripts/run_tests.sh
+# Test basic functionality
+curl -X POST http://localhost:8090/query \
+  -H "Content-Type: application/json" \
+  -d '{"text": "List collections in database"}'
 ```
 
 ## 📡 API Endpoints
@@ -198,13 +298,119 @@ Gateway provides orchestration metadata:
 }
 ```
 
-## 🚀 Production Use
+## 🚀 Production Deployment
 
-Architecture is ready for:
-- ✅ Scaling to multiple MCP servers
-- ✅ Intelligent routing and load balancing
-- ✅ Monitoring and debugging with metadata
-- ✅ AI-enhanced query processing
+### Key Features for Production
+- ✅ **Containerized Architecture**: Ready for Docker Compose/Kubernetes
+- ✅ **Environment Separation**: Different configs for local vs Docker
+- ✅ **Clean Response Format**: No technical metadata in user responses
+- ✅ **Embedding Fallback**: Graceful degradation if embedding API fails
+- ✅ **Unified Environment Variables**: Single `EMBEDDING_MODEL` configuration
+- ✅ **Health Endpoints**: `/`, `/servers`, `/test-embedding` for monitoring
+- ✅ **OpenWebUI Compatible**: Seamless integration with existing chat interfaces
+
+### Integration Patterns
+```yaml
+# docker-compose.yml example
+version: '3.8'
+services:
+  dwh-assistant:
+    build: .
+    ports:
+      - "8090:8090"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - QDRANT_URL=http://qdrant:6333
+      - QDRANT_MCP_URL=http://qdrant-mcp-server:8083/mcp/
+    networks:
+      - dwh-network
+    depends_on:
+      - qdrant
+      - qdrant-mcp-server
+
+networks:
+  dwh-network:
+    external: true
+```
+
+### Monitoring & Debugging
+```bash
+# Health check
+curl http://localhost:8090/
+
+# Embedding API test  
+curl http://localhost:8090/test-embedding
+
+# Server status
+curl http://localhost:8090/servers
+
+# Container logs
+docker logs dwh-assistant --tail 50 -f
+```
+
+## 🔧 Troubleshooting
+
+### Common Issues
+
+**1. Embedding API Connection Error**
+```bash
+# Problem: "Connection error" when generating embeddings
+# Solution: Remove quotes from environment variables in .env
+
+# ❌ Wrong (with quotes):
+OPENAI_API_KEY='sk-ai-gateway-prod-xxx'
+EMBEDDING_MODEL='cohere.embed-multilingual-v3'
+
+# ✅ Correct (without quotes):
+OPENAI_API_KEY=sk-ai-gateway-prod-xxx
+EMBEDDING_MODEL=cohere.embed-multilingual-v3
+```
+
+**2. Container Network Issues**
+```bash
+# Problem: Cannot connect to Qdrant from container
+# Solution: Use container hostnames, not localhost
+
+# ❌ Wrong (localhost):
+QDRANT_URL=http://localhost:6333
+
+# ✅ Correct (container hostname):
+QDRANT_URL=http://qdrant:6333
+```
+
+**3. OpenWebUI Integration**
+```bash
+# Problem: OpenWebUI cannot reach DWH Assistant
+# Solution: Check network configuration
+
+# OpenWebUI should run in host mode:
+docker run --net=host openwebui/open-webui
+
+# DWH Assistant should expose port 8090:
+docker run -p 8090:8090 dwh-assistant
+```
+
+**4. Permission Denied (Logs)**
+```bash
+# Problem: Container cannot write to logs directory
+# Solution: Ensure proper permissions or remove volume mount
+
+# Option 1: Fix permissions
+chmod 755 logs/
+
+# Option 2: Run without volume mount (logs inside container)
+docker run --name dwh-assistant dwh-assistant:latest  # no -v logs
+```
+
+### Debug Mode
+```bash
+# Enable debug mode in .env
+DEBUG_MODE=true
+INCLUDE_RAW_DATA=true
+
+# Check detailed logs
+docker logs dwh-assistant -f
+```
 
 ---
 
