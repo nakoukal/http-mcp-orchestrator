@@ -35,11 +35,23 @@ Client → DWH Assistant (AI Agent) → MCP Qdrant Server → Qdrant DB
 - ✅ 3 MCP prompts: `vector_search_prompt`, `collection_analysis_prompt`, `qdrant_help_prompt`
 - ✅ Full MCP compliance without embedded AI agent
 
+### OpenWebUI Integration
+- ✅ Custom pipe for seamless chat integration
+- ✅ Automatic DWH Assistant orchestrator communication
+- ✅ Czech language responses with Markdown formatting
+- ✅ Configurable debug and production modes
+- 📋 See [OPENWEBUI_INTEGRATION.md](OPENWEBUI_INTEGRATION.md) for details
+
 ## 📦 Files
 
 ### Main components
 - `gateway.py` - Intelligent MCP orchestrator (main gateway)
 - `servers/qdrant_server.py` - Clean Qdrant MCP server
+- `openwebui_fnc.py` - OpenWebUI pipe integration
+
+### Documentation
+- `OPENWEBUI_INTEGRATION.md` - Complete OpenWebUI setup guide
+- `PROJECT_STRUCTURE.md` - Project organization overview
 
 ### Deprecated/Reference
 - `gateway_deprecated.py` - Old gateway (for reference)
@@ -64,12 +76,19 @@ pip install -r requirements.txt
 ### 2. Configuration
 Create `.env` file:
 ```bash
+# AI Configuration
 OPENAI_API_KEY=your_openai_api_key
 OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_MODEL_NAME=gpt-4
 
+# Qdrant Configuration
 QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=your_qdrant_key
+QDRANT_COLLECTION_NAME=dwh
+
+# Response Configuration
+INCLUDE_RAW_DATA=false     # Production: false, Debug: true
+DEBUG_MODE=false
 ```
 
 ### 3. Start Gateway
@@ -117,9 +136,15 @@ Content-Type: application/json
 {
   "text": "What collections do we have in the database?",
   "context": {"domain": "data_warehouse"},
-  "prefer_servers": ["qdrant_server"]  // optional
+  "prefer_servers": ["qdrant_server"],  // optional
+  "include_raw_data": false             // optional, default from .env
 }
 ```
+
+**Response optimization:**
+- `include_raw_data: false` (default) - Production mode: Only AI-processed response
+- `include_raw_data: true` - Debug mode: Includes raw data from MCP servers
+- Default value controlled by `INCLUDE_RAW_DATA` in `.env` file
 
 ## 🔍 Query Examples
 

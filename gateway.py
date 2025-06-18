@@ -48,6 +48,10 @@ import yaml
 # === CONFIGURATION ===
 load_dotenv()
 
+# Global configuration
+DEFAULT_INCLUDE_RAW_DATA = os.getenv('INCLUDE_RAW_DATA', 'false').lower() == 'true'
+DEBUG_MODE = os.getenv('DEBUG_MODE', 'false').lower() == 'true'
+
 # Create logs folder if it doesn't exist
 os.makedirs("logs", exist_ok=True)
 
@@ -96,6 +100,7 @@ class QueryRequest(BaseModel):
     text: str = Field(..., description="User query")
     context: Optional[Dict[str, Any]] = Field(None, description="Query context")
     prefer_servers: Optional[List[str]] = Field(None, description="Preferred servers")
+    include_raw_data: bool = Field(default_factory=lambda: DEFAULT_INCLUDE_RAW_DATA, description=f"Include raw response data for debugging (default: {DEFAULT_INCLUDE_RAW_DATA})")
     
 class ServerCapabilities(BaseModel):
     tools: List[str]
@@ -186,6 +191,7 @@ class IntelligentOrchestrator:
         # Embedding model configuration
         self.embedding_model_name = os.getenv('EMBEDDING_API_MODEL', 'cohere.embed-multilingual-v3')
         logger.info(f"Embedding model: {self.embedding_model_name}")
+        logger.info(f"Default include raw data: {DEFAULT_INCLUDE_RAW_DATA}")
         
         # Load system message from configuration
         self.system_message = await self._load_system_message()
@@ -411,9 +417,15 @@ Return only JSON list without additional text.
             server_info.append(f"- {server_id}: {config.description} ({status})")
         return "\n".join(server_info)
         
-    async def orchestrate_query(self, query: str, context: Optional[Dict] = None, prefer_servers: Optional[List[str]] = None) -> Dict[str, Any]:
+    async def orchestrate_query(self, query: str, context: Optional[Dict] = None, prefer_servers: Optional[List[str]] = None, include_raw_data: bool = False) -> Dict[str, Any]:
         """
         Main orchestration logic - intelligent query processing
+        
+        Args:
+            query: User query text
+            context: Optional context information
+            prefer_servers: Optional list of preferred servers
+            include_raw_data: Whether to include raw response data in output (default: False)
         """
         logger.info(f"Orchestrating query: {query}")
         
@@ -450,7 +462,7 @@ Return only JSON list without additional text.
         results = await asyncio.gather(*tasks, return_exceptions=True)
         
         # 4. Compose final response
-        final_response = await self._compose_final_response(query, selected_servers, results)
+        final_response = await self._compose_final_response(query, selected_servers, results, include_raw_data)
         
         return final_response
         
@@ -585,7 +597,7 @@ Return only JSON list without additional text.
                 "error": str(e)
             }
             
-    async def _compose_final_response(self, original_query: str, servers_used: List[str], server_results: List[Any]) -> Dict[str, Any]:
+    async def _compose_final_response(self, original_query: str, servers_used: List[str], server_results: List[Any], include_raw_data: bool = False) -> Dict[str, Any]:
         """Compose final response from results of all servers"""
         
         successful_results = []
@@ -620,10 +632,10 @@ Return only JSON list without additional text.
                     original_query, raw_response
                 )
                 
-                return {
+                # Build response based on include_raw_data flag
+                response = {
                     "success": True,
                     "response": intelligent_response,
-                    "raw_response": raw_response,  # Keep raw data for debug
                     "composition_type": "ai_intelligent",
                     "orchestration_info": {
                         "servers_used": servers_used,
@@ -634,9 +646,17 @@ Return only JSON list without additional text.
                     },
                     "metadata": {
                         "query": original_query,
-                        "server_details": [r.get("metadata", {}) for r in successful_results]
+                        "response_size": len(str(intelligent_response)),
+                        "timestamp": str(asyncio.get_event_loop().time())
                     }
                 }
+                
+                # Only include raw data if requested (for debugging)
+                if include_raw_data:
+                    response["raw_response"] = raw_response
+                    response["metadata"]["server_details"] = [r.get("metadata", {}) for r in successful_results]
+                
+                return response
                 
             except Exception as e:
                 logger.error(f"Error in AI composition, using fallback: {e}")
@@ -1047,7 +1067,8 @@ async def intelligent_query(request: QueryRequest):
         result = await orchestrator.orchestrate_query(
             query=request.text,
             context=request.context,
-            prefer_servers=request.prefer_servers
+            prefer_servers=request.prefer_servers,
+            include_raw_data=request.include_raw_data
         )
         return result
         
