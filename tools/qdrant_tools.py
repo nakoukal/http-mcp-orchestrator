@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 # MCP Qdrant server configuration
 QDRANT_MCP_URL = os.getenv('QDRANT_MCP_URL', 'http://localhost:8083/mcp/')  # Full URL with endpoint
+QDRANT_COLLECTION_NAME = os.getenv('QDRANT_COLLECTION_NAME', 'dwh')  # Default collection name from .env
 EMBEDDING_MODEL = os.getenv('EMBEDDING_MODEL', 'cohere.embed-multilingual-v3')
 EMBEDDING_API_URL = os.getenv('OPENAI_BASE_URL', 'https://ai-gateway.vitesco.io/v1')
 EMBEDDING_API_KEY = os.getenv('OPENAI_API_KEY')
@@ -30,6 +31,7 @@ debug_mode = os.getenv('DEBUG_MODE', 'false').lower() == 'true'
 # Debug output of configuration
 if debug_mode:
     logger.debug(f"🔧 QDRANT_MCP_URL: {QDRANT_MCP_URL}")
+    logger.debug(f"🔧 QDRANT_COLLECTION_NAME: {QDRANT_COLLECTION_NAME}")
     logger.debug(f"🔧 EMBEDDING_MODEL: {EMBEDDING_MODEL}")
     logger.debug(f"🔧 DEBUG_MODE: {debug_mode}")
 
@@ -89,12 +91,15 @@ async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Di
                     headers["Mcp-Session-Id"] = session_id
                 
                 # Parse SSE response for initialize result
-                content = await response.read()
-                for line in content.decode('utf-8').split('\n'):
-                    if line.startswith('data: '):
-                        init_result = json.loads(line[6:])
-                        logger.debug(f"✅ Initialize result: {init_result}")
-                        break
+                async for line in response.content:
+                    line_str = line.decode('utf-8').strip()
+                    if line_str.startswith('data: '):
+                        try:
+                            init_result = json.loads(line_str[6:])
+                            logger.debug(f"✅ Initialize result: {init_result}")
+                            break
+                        except json.JSONDecodeError:
+                            continue
             
             # STEP 2: Send initialized notification
             notif_request = {"jsonrpc": "2.0", "method": "notifications/initialized"}
@@ -126,27 +131,39 @@ async def _call_qdrant_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> Di
             ) as response:
                 
                 if response.status == 200:
-                    # Parse SSE response
-                    content = await response.read()
-                    for line in content.decode('utf-8').split('\n'):
-                        if line.startswith('data: '):
-                            result = json.loads(line[6:])
-                            logger.debug(f"✅ Tool response: {json.dumps(result, indent=2)}")
-                            
-                            if 'result' in result:
-                                # Check if there's an error in result structure
-                                if result['result'].get('isError', False):
-                                    error_text = result['result']['content'][0]['text']
-                                    logger.error(f"❌ Tool error: {error_text}")
-                                    raise Exception(f"Tool error: {error_text}")
-                                return result['result']
-                            elif 'error' in result:
-                                logger.error(f"❌ MCP error: {result['error']}")
-                                raise Exception(f"MCP server error: {result['error']}")
-                            else:
-                                logger.warning(f"⚠️ Unexpected MCP response: {result}")
-                                return result
+                    # Parse SSE response line by line with timeout
+                    result_found = False
+                    async for line in response.content:
+                        line_str = line.decode('utf-8').strip()
+                        if line_str.startswith('data: '):
+                            try:
+                                result = json.loads(line_str[6:])
+                                logger.debug(f"✅ Tool response: {json.dumps(result, indent=2)}")
+                                
+                                if 'result' in result:
+                                    # Check if there's an error in result structure
+                                    if result['result'].get('isError', False):
+                                        error_text = result['result']['content'][0]['text']
+                                        logger.error(f"❌ Tool error: {error_text}")
+                                        raise Exception(f"Tool error: {error_text}")
+                                    result_found = True
+                                    return result['result']
+                                elif 'error' in result:
+                                    logger.error(f"❌ MCP error: {result['error']}")
+                                    raise Exception(f"MCP server error: {result['error']}")
+                                else:
+                                    logger.warning(f"⚠️ Unexpected MCP response: {result}")
+                                    result_found = True
+                                    return result
+                            except json.JSONDecodeError as e:
+                                logger.debug(f"Skipping non-JSON SSE line: {line_str}")
+                                continue
+                        elif line_str == '' and result_found:
+                            # Empty line after result - end of SSE stream
                             break
+                    
+                    if not result_found:
+                        raise Exception("No valid response received from MCP server")
                         
                 else:
                     error_text = await response.text()
@@ -289,11 +306,12 @@ async def _perform_qdrant_search(
 @server.tool()
 async def search_qdrant_collection(
     search_query: str = Field(..., description="Query to search in the collection."),
-    collection_name: str = Field("dwh", description="Name of collection to search in (e.g. 'dwh', 'imt', 'docs')."),
+    collection_name: str = Field(default_factory=lambda: QDRANT_COLLECTION_NAME, description=f"Name of collection to search in. Default: {os.getenv('QDRANT_COLLECTION_NAME', 'dwh')}"),
     top_k: int = Field(4, description="Number of most similar documents to find.")
 ) -> str:
     """
     Search for relevant documents in specified Qdrant collection using external MCP server. 
+    Uses collection name from QDRANT_COLLECTION_NAME environment variable by default.
     Use this tool for queries related to stored documents.
     Example: 'What are the definitions for sales?', 'Where can I find customer report?', 'How is churn rate calculated?'
     """
