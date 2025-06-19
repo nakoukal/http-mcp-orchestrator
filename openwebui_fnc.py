@@ -9,7 +9,9 @@ import asyncio
 class Pipe:
     class Valves(BaseModel):
         dwh_assistant_url: str = Field(default="http://localhost:8090/query")
-        dwh_bearer_token: str = Field(default="", description="Optional bearer token for authentication")
+        dwh_bearer_token: str = Field(
+            default="", description="Optional bearer token for authentication"
+        )
         emit_interval: float = Field(
             default=2.0, description="Interval in seconds between status emissions"
         )
@@ -76,28 +78,31 @@ class Pipe:
             question = messages[-1]["content"]
             if "Prompt: " in question:
                 question = question.split("Prompt: ")[-1]
-            
+
             try:
                 # Prepare headers
                 headers = {
                     "Content-Type": "application/json",
-                    "Accept": "application/json"
+                    "Accept": "application/json",
                 }
-                
+
                 # Add bearer token if provided
                 if self.valves.dwh_bearer_token:
                     headers["Authorization"] = f"Bearer {self.valves.dwh_bearer_token}"
-                
+
                 # Prepare payload for DWH Assistant orchestrator
                 payload = {
                     "text": question,
                     "context": {"domain": "data_warehouse"},
                     "prefer_servers": ["qdrant_server"],
-                    "include_raw_data": self.valves.include_raw_data
+                    "include_raw_data": self.valves.include_raw_data,
                 }
 
                 await self.emit_status(
-                    __event_emitter__, "info", "Processing query with AI orchestrator...", False
+                    __event_emitter__,
+                    "info",
+                    "Processing query with AI orchestrator...",
+                    False,
                 )
 
                 async def call_dwh_assistant():
@@ -110,14 +115,16 @@ class Pipe:
                         )
                         response.raise_for_status()
                         result = response.json()
-                        
+
                         # Extract the AI-processed response
                         if result.get("success") and "response" in result:
                             return result["response"]
                         else:
-                            error_msg = result.get("error", "Unknown error from DWH Assistant")
+                            error_msg = result.get(
+                                "error", "Unknown error from DWH Assistant"
+                            )
                             raise Exception(f"DWH Assistant error: {error_msg}")
-                            
+
                     except requests.Timeout:
                         raise Exception(
                             f"DWH Assistant call timed out after {self.valves.request_timeout} seconds"
@@ -125,18 +132,22 @@ class Pipe:
                     except requests.RequestException as e:
                         raise Exception(f"Error calling DWH Assistant: {str(e)}")
                     except Exception as e:
-                        raise Exception(f"Error processing DWH Assistant response: {str(e)}")
+                        raise Exception(
+                            f"Error processing DWH Assistant response: {str(e)}"
+                        )
 
                 dwh_response = await asyncio.create_task(call_dwh_assistant())
 
                 # Add the response to messages for context
                 body["messages"].append({"role": "assistant", "content": dwh_response})
-                
-                await self.emit_status(__event_emitter__, "info", "Query completed successfully", True)
-                
+
+                await self.emit_status(
+                    __event_emitter__, "info", "Query completed successfully", True
+                )
+
                 # Return the DWH Assistant response directly
                 return dwh_response
-                
+
             except Exception as e:
                 error_message = f"Error during DWH Assistant query: {str(e)}"
                 await self.emit_status(
@@ -145,13 +156,12 @@ class Pipe:
                     error_message,
                     True,
                 )
-                
+
                 # Return error message directly
                 error_response = f"Omlouvám se, ale došlo k chybě při komunikaci s DWH Assistant: {str(e)}"
-                body["messages"].append({
-                    "role": "assistant",
-                    "content": error_response
-                })
+                body["messages"].append(
+                    {"role": "assistant", "content": error_response}
+                )
                 return error_response
         else:
             await self.emit_status(
@@ -161,8 +171,10 @@ class Pipe:
                 True,
             )
             error_response = "Nebyla nalezena žádná zpráva v požadavku."
-            body["messages"].append({
-                "role": "assistant",
-                "content": error_response,
-            })
+            body["messages"].append(
+                {
+                    "role": "assistant",
+                    "content": error_response,
+                }
+            )
             return error_response

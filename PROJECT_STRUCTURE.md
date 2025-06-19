@@ -47,9 +47,29 @@ dwh-assistant/
 
 ### HTTP-Only Communication
 ```
-dwh-assistant:8090 (orchestrator) → HTTP → qdrant-mcp-server:8083
-                                  ↓
-                                  HTTP → future-mcp-servers
+Client → dwh-assistant:8090 (orchestrator) → HTTP → qdrant-mcp-server:8083 → qdrant:6333
+                              ↓
+                              HTTP → future-mcp-servers (mysql:8084, http:8085)
+```
+
+### Docker Network Setup
+```bash
+# Vytvoření sítě pro kontejnery
+docker network create mynet
+
+# Kontejnery v síti mynet:
+# - dwh-assistant:8090 (hlavní orchestrator, exponován na localhost:8090)
+# - qdrant-mcp-server:8083 (MCP server pro Qdrant)
+# - qdrant:6333 (Qdrant databáze)
+```
+
+### Container Volumes & Persistence
+```
+dwh-assistant/
+├── logs/                        # Logy aplikace (namountované do kontejneru)
+├── .env                        # Environment pro Docker kontejnery
+├── .env.local                  # Environment pro lokální vývoj
+└── Dockerfile                  # Optimalizovaný production Dockerfile
 ```
 
 ## 🚀 Quick Start

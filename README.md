@@ -32,10 +32,67 @@ The DWH Assistant uses simplified HTTP-only architecture - no subprocess depende
 ./scripts/stop_containers.sh
 ```
 
-### Manual Docker Build
+### Manual Container Setup
+
+#### 1. Sestavení kontejneru
 
 ```bash
+# Sestavení DWH Assistant kontejneru
 docker build -t dwh-assistant:latest .
+
+# Ověření sestavení
+docker images | grep dwh-assistant
+```
+
+#### 2. Vytvoření Docker sítě
+
+```bash
+# Vytvoření sítě pro komunikaci mezi kontejnery
+docker network create mynet
+
+# Ověření sítě
+docker network ls | grep mynet
+```
+
+#### 3. Spuštění kontejnerů
+
+```bash
+# Spuštění DWH Assistant kontejneru
+docker run -d \
+  --name dwh-assistant \
+  --network mynet \
+  -p 8090:8090 \
+  --env-file .env \
+  --restart unless-stopped \
+  dwh-assistant:latest
+
+# Ověření běhu kontejneru
+docker ps | grep dwh-assistant
+```
+
+#### 4. Kontrola logů a zdraví
+
+```bash
+# Zobrazení logů
+docker logs dwh-assistant
+
+# Kontrola health endpointu
+curl http://localhost:8090/health
+
+# Interaktivní vstup do kontejneru (debugging)
+docker exec -it dwh-assistant /bin/bash
+```
+
+#### 5. Testování API
+
+```bash
+# Test základního endpointu
+curl -X POST http://localhost:8090/query \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "Jaké máme data o prodejích?",
+    "collection_name": "dwh"
+  }'
 ```
 
 ### Container Configuration
@@ -54,27 +111,49 @@ QDRANT_API_KEY=your_qdrant_api_key
 QDRANT_COLLECTION_NAME=dwh
 QDRANT_MCP_URL=http://qdrant-mcp-server:8083/mcp/
 
-# Future MCP Servers (HTTP endpoints)
-MYSQL_MCP_URL=http://mysql-mcp-server:8084/mcp/
-HTTP_MCP_URL=http://http-mcp-server:8085/mcp/
-FILE_MCP_URL=http://file-mcp-server:8086/mcp/
+# Container Configuration
+PORT=8090
+DISABLE_HOSTNAME_CONVERSION=true
 
 # Debug Configuration
 DEBUG_MODE=true
 INCLUDE_RAW_DATA=false
 ```
 
-**⚠️ Architecture:** Pure **HTTP communication** between containers - no stdio/subprocess dependencies.
+**⚠️ Důležité:** Pro kontejnery používejte **Docker hostnames** (např. `qdrant-mcp-server:8083`), ne localhost.
 
-### Manual Container Run
+### Troubleshooting
 
+#### Kontejner se nespustí
 ```bash
-docker run -d \
-  --name dwh-assistant \
-  --network mynet \
-  -p 8090:8090 \
-  --env-file .env \
-  dwh-assistant:latest
+# Kontrola logů pro chyby
+docker logs dwh-assistant
+
+# Kontrola portů
+netstat -tulpn | grep 8090
+
+# Kontrola sítě
+docker network inspect mynet
+```
+
+#### Komunikace mezi kontejnery nefunguje
+```bash
+# Test konektivity mezi kontejnery
+docker exec dwh-assistant ping qdrant-mcp-server
+
+# Kontrola DNS resolving
+docker exec dwh-assistant nslookup qdrant-mcp-server
+```
+
+#### API neodpovídá
+```bash
+# Kontrola health endpointu
+curl -v http://localhost:8090/health
+
+# Test s jednoduchým query
+curl -X POST http://localhost:8090/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "test"}'
 ```
 
 ### Container Network Architecture
@@ -87,6 +166,12 @@ docker network create mynet
 # dwh-assistant:8090 → qdrant-mcp-server:8083 (HTTP MCP)
 # qdrant-mcp-server:8083 → qdrant:6333 (Qdrant API)
 ```
+
+**Síťová architektura:**
+- **dwh-assistant**: Port 8090, exponovaný na host
+- **qdrant-mcp-server**: Port 8083, interní komunikace
+- **qdrant**: Port 6333, databáze
+- **Síť**: `mynet` pro inter-container komunikaci
 
 ### Integration with OpenWebUI
 
@@ -415,3 +500,62 @@ docker logs dwh-assistant -f
 ---
 
 *MCP Gateway implements full Model Context Protocol standard for maximum compatibility and extensibility.*
+
+### Užitečné příkazy pro správu kontejnerů
+
+#### Základní správa
+```bash
+# Zobrazit běžící kontejnery
+docker ps
+
+# Zobrazit všechny kontejnery (včetně zastavených)
+docker ps -a
+
+# Zastavit kontejner
+docker stop dwh-assistant
+
+# Znovu spustit kontejner
+docker start dwh-assistant
+
+# Restart kontejneru
+docker restart dwh-assistant
+
+# Smazat kontejner
+docker rm dwh-assistant
+
+# Smazat image
+docker rmi dwh-assistant:latest
+```
+
+#### Monitoring a debugging
+```bash
+# Sledovat logy v reálném čase
+docker logs -f dwh-assistant
+
+# Zobrazit posledních 100 řádků logů
+docker logs --tail 100 dwh-assistant
+
+# Statistiky využití zdrojů
+docker stats dwh-assistant
+
+# Informace o kontejneru
+docker inspect dwh-assistant
+
+# Spustit shell v běžícím kontejneru
+docker exec -it dwh-assistant /bin/bash
+```
+
+#### Čištění a údržba
+```bash
+# Smazat nepoužívané kontejnery
+docker container prune
+
+# Smazat nepoužívané images
+docker image prune
+
+# Smazat nepoužívané sítě
+docker network prune
+
+# Kompletní cleanup
+docker system prune -a
+```

@@ -76,6 +76,34 @@
 
 ---
 
+## [2.2.0] - 2025-06-19 - Production Docker Documentation & Polish
+
+### 📚 Comprehensive Documentation Updates
+- **README.md** - Kompletní návod na sestavení a spuštění kontejnerů v češtině
+- **OPENWEBUI_INTEGRATION.md** - Docker setup pro OpenWebUI integraci
+- **PROJECT_STRUCTURE.md** - Aktualizovaná kontejnerová architektura
+- **CHANGELOG.md** - Přidány nejnovější změny
+
+### 🐳 Docker Production Enhancements
+- **Podrobný setup návod** - Krok za krokem instrukce pro Docker
+- **Troubleshooting sekce** - Řešení běžných problémů s kontejnery
+- **Správa kontejnerů** - Užitečné příkazy pro monitoring a debugging
+- **Síťová architektura** - Vysvětlení komunikace mezi kontejnery
+
+### ✅ Container Management
+- **Build & Run scripts** - Ověřené `./scripts/build_containers.sh` a `run_containers.sh`
+- **Health checks** - Funkční `/health` endpoint pro monitoring
+- **Log management** - Strukturované logování s `docker logs`
+- **Environment separation** - Jasné rozlišení `.env` vs `.env.local`
+
+### 🔧 Technical Improvements
+- **DISABLE_HOSTNAME_CONVERSION** - Správné použití Docker hostnames
+- **PORT environment variable** - Konfigurovatelný port pro kontejner
+- **Non-root user** - Bezpečnostní optimalizace v Dockerfile
+- **Health endpoint** - Monitoring a diagnostika připravenosti služby
+
+---
+
 ## [1.x] - Previous Versions
 
 Legacy versions with manual setup and development-focused architecture.

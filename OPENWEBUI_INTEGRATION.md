@@ -19,6 +19,13 @@ The `openwebui_fnc.py` file contains a OpenWebUI pipe that connects to our DWH A
 | `request_timeout` | `120` | Timeout for DWH Assistant calls (seconds) |
 | `include_raw_data` | `false` | Include raw response data for debugging |
 
+### 🐳 Docker Integration
+
+**Síťová architektura:**
+- **OpenWebUI**: Běží v host mode (`--net=host`) pro přístup k localhost
+- **DWH Assistant**: Běží v Docker síti `mynet`, exponovaný na `localhost:8090`
+- **Komunikace**: OpenWebUI → `http://localhost:8090/query` → DWH Assistant kontejner
+
 ### Fixed Parameters (Hardcoded)
 
 These parameters are automatically set for optimal DWH performance:
@@ -170,5 +177,49 @@ await self.emit_status(
 - DWH Assistant running on accessible URL
 - Python 3.8+ for pipe execution
 - Network connectivity between OpenWebUI and DWH Assistant
+
+## 🚀 Quick Docker Setup
+
+```bash
+# 1. Ujistěte se, že DWH Assistant kontejner běží
+docker ps | grep dwh-assistant
+
+# 2. Pokud neběží, spusťte ho:
+docker run -d \
+  --name dwh-assistant \
+  --network mynet \
+  -p 8090:8090 \
+  --env-file .env \
+  --restart unless-stopped \
+  dwh-assistant:latest
+
+# 3. Ověřte funkčnost API
+curl http://localhost:8090/health
+
+# 4. Test pipe integrace
+curl -X POST http://localhost:8090/query \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "Test otázka pro DWH",
+    "context": {"domain": "data_warehouse"},
+    "prefer_servers": ["qdrant_server"]
+  }'
+```
+
+### 🔧 OpenWebUI Configuration for Docker
+
+**Spuštění OpenWebUI v host mode:**
+```bash
+docker run -d \
+  --name openwebui \
+  --net=host \
+  -v openwebui:/app/backend/data \
+  -e OPENAI_API_KEY=your_key \
+  ghcr.io/open-webui/open-webui:main
+```
+
+**Pipe konfigurace:**
+- `dwh_assistant_url`: `http://localhost:8090/query` (DWH Assistant je dostupný na localhost:8090)
+- `request_timeout`: `120` (doporučeno pro komplexní dotazy)
 
 This integration provides a seamless bridge between OpenWebUI's chat interface and DWH Assistant's intelligent orchestration capabilities.
