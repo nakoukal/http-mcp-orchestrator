@@ -105,19 +105,28 @@ OPENAI_MODEL_NAME=anthropic.claude-3-5-sonnet-20240620-v1:0
 OPENAI_BASE_URL=https://ai-gateway.vitesco.io/v1
 EMBEDDING_MODEL=cohere.embed-multilingual-v3
 
-# Qdrant Configuration (HTTP endpoints for containers)
-QDRANT_URL=http://qdrant:6333
-QDRANT_API_KEY=your_qdrant_api_key
-QDRANT_COLLECTION_NAME=dwh
-QDRANT_MCP_URL=http://qdrant-mcp-server:8000/mcp/
-
-# Container Configuration
+# FastAPI Server Configuration (for container deployment)
+HOST=0.0.0.0
 PORT=8090
+
+# MCP Server Configuration (Docker hostnames)
+QDRANT_MCP_URL=http://qdrant-mcp-server:8000/mcp/
 DISABLE_HOSTNAME_CONVERSION=true
+QDRANT_COLLECTION_NAME=dwh
 
 # Debug Configuration
 DEBUG_MODE=true
 INCLUDE_RAW_DATA=false
+
+# System Configuration
+PYTHON_PATH=/path/to/python/environment
+
+# Future integrations (not yet implemented)
+# MySQL_HOST=localhost
+# MySQL_PORT=3306
+# MySQL_DB=dwh_forms
+# REDMINE_URL=https://redmine.example.com
+# SMTP_HOST=smtp.example.com
 ```
 
 **⚠️ Important:** For containers use **Docker hostnames** and **internal ports** (e.g. `qdrant-mcp-server:8000`), not localhost or host ports.
@@ -265,15 +274,20 @@ OPENAI_BASE_URL=https://ai-gateway.vitesco.io/v1
 OPENAI_MODEL_NAME=anthropic.claude-3-5-sonnet-20240620-v1:0
 EMBEDDING_MODEL=cohere.embed-multilingual-v3
 
+# FastAPI Server Configuration (for local development)
+HOST=0.0.0.0
+PORT=8091
+
 # Qdrant Configuration (localhost for local development)
-QDRANT_URL=http://localhost:6333
-QDRANT_API_KEY=your_qdrant_key
 QDRANT_COLLECTION_NAME=dwh
 QDRANT_MCP_URL=http://localhost:8000/mcp/
 
 # Debug Configuration
 DEBUG_MODE=true
 INCLUDE_RAW_DATA=false
+
+# System Configuration
+PYTHON_PATH=/path/to/your/python/environment
 ```
 
 ### Run Locally
