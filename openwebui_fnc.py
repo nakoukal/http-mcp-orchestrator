@@ -92,9 +92,9 @@ class Pipe:
 
                 # Prepare payload for DWH Assistant orchestrator
                 payload = {
-                    "text": question,
+                    "query": question,
                     "context": {"domain": "data_warehouse"},
-                    "prefer_servers": ["qdrant_server"],
+                    "preferred_tools": ["qdrant"],
                     "include_raw_data": self.valves.include_raw_data,
                 }
 
@@ -117,8 +117,8 @@ class Pipe:
                         result = response.json()
 
                         # Extract the AI-processed response
-                        if result.get("success") and "response" in result:
-                            return result["response"]
+                        if result.get("success") and "answer" in result:
+                            return result["answer"]
                         else:
                             error_msg = result.get(
                                 "error", "Unknown error from DWH Assistant"

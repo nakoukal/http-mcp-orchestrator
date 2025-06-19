@@ -109,7 +109,7 @@ EMBEDDING_MODEL=cohere.embed-multilingual-v3
 QDRANT_URL=http://qdrant:6333
 QDRANT_API_KEY=your_qdrant_api_key
 QDRANT_COLLECTION_NAME=dwh
-QDRANT_MCP_URL=http://qdrant-mcp-server:8083/mcp/
+QDRANT_MCP_URL=http://qdrant-mcp-server:8000/mcp/
 
 # Container Configuration
 PORT=8090
@@ -120,7 +120,7 @@ DEBUG_MODE=true
 INCLUDE_RAW_DATA=false
 ```
 
-**⚠️ Důležité:** Pro kontejnery používejte **Docker hostnames** (např. `qdrant-mcp-server:8083`), ne localhost.
+**⚠️ Důležité:** Pro kontejnery používejte **Docker hostnames** a **interní porty** (např. `qdrant-mcp-server:8000`), ne localhost nebo host porty.
 
 ### Troubleshooting
 
@@ -143,6 +143,10 @@ docker exec dwh-assistant ping qdrant-mcp-server
 
 # Kontrola DNS resolving
 docker exec dwh-assistant nslookup qdrant-mcp-server
+
+# DŮLEŽITÉ: Ověřte použití správných portů
+# ✅ Správně: qdrant-mcp-server:8000 (interní port kontejneru)
+# ❌ Špatně: qdrant-mcp-server:8083 (host port mapping)
 ```
 
 #### API neodpovídá
@@ -163,13 +167,13 @@ curl -X POST http://localhost:8090/query \
 docker network create mynet
 
 # Container communication (HTTP only):
-# dwh-assistant:8090 → qdrant-mcp-server:8083 (HTTP MCP)
-# qdrant-mcp-server:8083 → qdrant:6333 (Qdrant API)
+# dwh-assistant:8090 → qdrant-mcp-server:8000 (HTTP MCP, interní port)
+# qdrant-mcp-server:8000 → qdrant:6333 (Qdrant API)
 ```
 
 **Síťová architektura:**
 - **dwh-assistant**: Port 8090, exponovaný na host
-- **qdrant-mcp-server**: Port 8083, interní komunikace
+- **qdrant-mcp-server**: Port 8000 (interní), 8083 (host mapping)
 - **qdrant**: Port 6333, databáze
 - **Síť**: `mynet` pro inter-container komunikaci
 
@@ -198,7 +202,7 @@ When using with OpenWebUI:
 - ✅ **Standalone `qdrant_server_http.py`**: Pure HTTP MCP server (no stdio dependencies)
 - ✅ **4 core operations**: `search_vectors`, `search_text`, `list_collections`, `get_collection_info`
 - ✅ **REST API endpoints**: `/mcp/call_tool`, `/collections`, `/search`, `/health`
-- ✅ **Container-ready**: Direct Qdrant integration, port 8083
+- ✅ **Container-ready**: Direct Qdrant integration, port 8000 (internal)
 - ✅ **MCP compliance**: Standard tool call interface via HTTP
 
 ### OpenWebUI Integration
@@ -221,14 +225,15 @@ dwh-assistant/
 ├── .env                     # Production environment (Docker)
 ├── .env.local              # Local development environment
 ├── run_local.sh            # Local development script
-├── test_openwebui_pipe.py  # Integration testing
 ├── servers/
 │   └── qdrant_server_http.py # HTTP MCP server for Qdrant (standalone)
 ├── scripts/
 │   ├── build_containers.sh # Docker build script
 │   ├── run_containers.sh   # Docker run script
 │   └── stop_containers.sh  # Docker stop script
-├── tests/                  # Unit tests
+├── tests/                  # Unit tests and integration tests
+│   ├── test_openwebui_pipe.py  # OpenWebUI pipe integration test
+│   └── test_single_pipe.py     # Quick single pipe test
 └── tools/                  # Utility tools
 ```
 
@@ -264,7 +269,7 @@ EMBEDDING_MODEL=cohere.embed-multilingual-v3
 QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=your_qdrant_key
 QDRANT_COLLECTION_NAME=dwh
-QDRANT_MCP_URL=http://localhost:8083/mcp/
+QDRANT_MCP_URL=http://localhost:8000/mcp/
 
 # Debug Configuration
 DEBUG_MODE=true
@@ -285,7 +290,10 @@ Local server runs on `http://localhost:8091` (different from Docker port to avoi
 ### Testing
 ```bash
 # Test OpenWebUI pipe integration
-python test_openwebui_pipe.py
+python tests/test_openwebui_pipe.py
+
+# Test single pipe quickly
+python tests/test_single_pipe.py
 
 # Test embedding API
 curl "http://localhost:8090/test-embedding?test_text=hello%20world"
@@ -293,7 +301,7 @@ curl "http://localhost:8090/test-embedding?test_text=hello%20world"
 # Test basic functionality
 curl -X POST http://localhost:8090/query \
   -H "Content-Type: application/json" \
-  -d '{"text": "List collections in database"}'
+  -d '{"query": "List collections in database"}'
 ```
 
 ## 📡 API Endpoints
@@ -341,17 +349,17 @@ curl -X POST http://localhost:8090/query \
 ```
 
 ### Collection information
-```bash  
+```bash
 curl -X POST http://localhost:8090/query \
   -H "Content-Type: application/json" \
-  -d '{"text": "Information about qdrant-doc collection"}'
+  -d '{"query": "Information about qdrant-doc collection"}'
 ```
 
 ### Semantic search
 ```bash
 curl -X POST http://localhost:8090/query \
   -H "Content-Type: application/json" \
-  -d '{"text": "Find documents about machine learning"}'
+  -d '{"query": "Find documents about machine learning"}'
 ```
 
 ## 🏗️ Extensions

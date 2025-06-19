@@ -301,7 +301,9 @@ class DWHAssistantOrchestrator:
                                         "metadata": {
                                             "type": payload.get("type", "Unknown"),
                                             "section": payload.get("section_index", "N/A")
-                                        }
+                                        },
+                                        "links": payload.get("links", []),
+                                        "image_links": payload.get("image_links", [])
                                     })
                                 
                                 # Použij system message z konfigurace

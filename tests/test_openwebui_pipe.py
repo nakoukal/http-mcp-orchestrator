@@ -7,8 +7,8 @@ import asyncio
 import sys
 import os
 
-# Add current directory to path to import the pipe
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+# Add parent directory to path to import the pipe from root
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from openwebui_fnc import Pipe
 
