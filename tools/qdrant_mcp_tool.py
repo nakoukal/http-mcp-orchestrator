@@ -47,7 +47,7 @@ class QdrantMCPTool(BaseMCPTool):
         """
         # Default URL - use localhost when running outside Docker
         if server_url is None:
-            server_url = os.getenv('QDRANT_MCP_URL', 'http://localhost:8083/mcp/')
+            server_url = os.getenv('QDRANT_MCP_URL', 'http://localhost:8000/mcp/')
         
         # Auto-convert Docker hostname to localhost for local development
         # Can be disabled by setting DISABLE_HOSTNAME_CONVERSION=true
@@ -55,10 +55,15 @@ class QdrantMCPTool(BaseMCPTool):
             os.getenv('DISABLE_HOSTNAME_CONVERSION', 'false').lower() != 'true'):
             # Check if we can reach the Docker hostname first
             import socket
+            import urllib.parse
             try:
+                # Extract port from server_url instead of hardcoding
+                parsed_url = urllib.parse.urlparse(server_url)
+                port = parsed_url.port or (8000 if 'qdrant-mcp-server' in server_url else 8083)
+                
                 sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 sock.settimeout(1)
-                result = sock.connect_ex(('qdrant-mcp-server', 8083))
+                result = sock.connect_ex(('qdrant-mcp-server', port))
                 sock.close()
                 if result != 0:
                     # Cannot reach Docker hostname, convert to localhost
@@ -114,9 +119,14 @@ class QdrantMCPTool(BaseMCPTool):
             
             # Test HTTP connection to MCP server (optional check)
             import aiohttp
+            import ssl
             test_url = self.server_url.rstrip('/') + '/'
             
-            async with aiohttp.ClientSession() as session:
+            # Configure SSL context for HTTP connections
+            ssl_context = False if test_url.startswith('http://') else ssl.create_default_context()
+            connector = aiohttp.TCPConnector(ssl=ssl_context)
+            
+            async with aiohttp.ClientSession(connector=connector) as session:
                 try:
                     async with session.get(test_url, timeout=aiohttp.ClientTimeout(total=2)) as response:
                         if response.status == 200:
@@ -239,11 +249,16 @@ class QdrantMCPTool(BaseMCPTool):
         Implements proper MCP workflow: initialize → initialized → tools/call
         """
         import aiohttp
+        import ssl
         
         logger.debug(f"📤 Calling MCP tool '{tool_name}' on {self.server_url}")
         logger.debug(f"📋 Arguments: {json.dumps(arguments, indent=2)}")
         
-        async with aiohttp.ClientSession() as session:
+        # Configure SSL context for HTTP connections
+        ssl_context = False if self.server_url.startswith('http://') else ssl.create_default_context()
+        connector = aiohttp.TCPConnector(ssl=ssl_context)
+        
+        async with aiohttp.ClientSession(connector=connector) as session:
             try:
                 # STEP 1: Initialize MCP session
                 init_request = {

@@ -58,7 +58,7 @@ fi
 
 # Test 5: MCP server direct test
 echo -e "\n5. Testing MCP server direct connection..."
-if curl -s "http://localhost:8083/mcp/" \
+if curl -s "http://localhost:8000/mcp/" \
   -H "Accept: application/json, text/event-stream" > /dev/null; then
     echo "✅ MCP server is available"
 else

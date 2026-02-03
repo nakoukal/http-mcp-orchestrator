@@ -154,3 +154,14 @@ cython_debug/
 # Project specific
 myenv/
 qdrant_server.log
+# Secrets and credentials
+*.pem
+*.key
+*.p12
+*.jks
+.aws/
+credentials
+*.crt
+secrets/
+*.env.*
+!.env.example

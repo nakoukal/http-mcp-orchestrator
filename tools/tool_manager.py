@@ -51,7 +51,7 @@ class ToolManager:
             
             # Initialize Qdrant tool
             qdrant_tool = QdrantMCPTool(
-                server_url=os.getenv('QDRANT_MCP_URL', 'http://localhost:8083/mcp/'),
+                server_url=os.getenv('QDRANT_MCP_URL', 'http://localhost:8000/mcp/'),
                 embedding_client=self.embedding_client
             )
             

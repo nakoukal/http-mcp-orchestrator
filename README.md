@@ -2,6 +2,16 @@
 
 Intelligent assistant for data warehouse (DWH) queries with **HTTP-only MCP protocol** integration, fully containerized with Docker support.
 
+## 🤖 Multi-LLM Provider Support
+
+DWH Assistant now supports multiple LLM providers! Switch between OpenAI, Ollama (local), and other providers using environment variables.
+
+**📖 See [LLM_PROVIDERS.md](LLM_PROVIDERS.md) for detailed configuration guide.**
+
+Quick examples:
+- **OpenAI**: `LLM_PROVIDER=openai OPENAI_API_KEY=sk-... ./scripts/run_containers.sh`
+- **Ollama (Local)**: `LLM_PROVIDER=ollama OLLAMA_MODEL=llama2:7b ./scripts/run_containers.sh`
+
 ## 🏗️ Simplified HTTP-Only Architecture
 
 ```
@@ -44,7 +54,7 @@ docker build -t dwh-assistant:latest .
 docker images | grep dwh-assistant
 ```
 
-#### 2. Create Docker network
+#### 2. Create Docker networnk
 
 ```bash
 # Create network for inter-container communication
@@ -99,15 +109,35 @@ curl -X POST http://localhost:8090/query \
 
 **Environment Variables (.env):**
 ```bash
-# AI Configuration
+# ======================
+# LLM Provider Configuration
+# ======================
+
+# LLM Provider: 'openai' or 'ollama'
+LLM_PROVIDER=openai
+
+# OpenAI Configuration (when LLM_PROVIDER=openai)
 OPENAI_API_KEY=sk-ai-gateway-prod-xxx
-OPENAI_MODEL_NAME=anthropic.claude-3-5-sonnet-20240620-v1:0
+OPENAI_MODEL=anthropic.claude-3-5-sonnet-20240620-v1:0
 OPENAI_BASE_URL=https://ai-gateway.vitesco.io/v1
-EMBEDDING_MODEL=cohere.embed-multilingual-v3
+
+# Ollama Configuration (when LLM_PROVIDER=ollama)
+OLLAMA_BASE_URL=http://localhost:11434/v1
+OLLAMA_MODEL=llama2:7b
+# OLLAMA_API_KEY=  # Optional - Ollama usually doesn't require API key
+
+# AI Response Settings
+MAX_TOKENS=2000
+TEMPERATURE=0.7
+
+# ======================
+# Application Configuration
+# ======================
 
 # FastAPI Server Configuration (for container deployment)
 HOST=0.0.0.0
 PORT=8090
+BASE_URL_PREFIX=/dwh-assistant
 
 # MCP Server Configuration (Docker hostnames)
 QDRANT_MCP_URL=http://qdrant-mcp-server:8000/mcp/
@@ -127,6 +157,45 @@ PYTHON_PATH=/path/to/python/environment
 # MySQL_DB=dwh_forms
 # REDMINE_URL=https://redmine.example.com
 # SMTP_HOST=smtp.example.com
+```
+
+### LLM Provider Setup
+
+#### Using OpenAI (Default)
+```bash
+# Set environment variables
+LLM_PROVIDER=openai
+OPENAI_API_KEY=sk-your-api-key
+OPENAI_MODEL=gpt-4
+OPENAI_BASE_URL=https://api.openai.com/v1
+```
+
+#### Using Ollama (Local LLM)
+```bash
+# Install and start Ollama locally
+curl -fsSL https://ollama.ai/install.sh | sh
+ollama serve
+ollama pull llama2:7b  # or other model
+
+# Set environment variables
+LLM_PROVIDER=ollama
+OLLAMA_BASE_URL=http://localhost:11434/v1
+OLLAMA_MODEL=llama2:7b
+```
+
+#### Using Ollama in Docker Network
+```bash
+# Run Ollama container
+docker run -d --name ollama \
+  --network dwh-assistant-network \
+  -p 11434:11434 \
+  ollama/ollama
+
+# Pull model inside container
+docker exec ollama ollama pull llama2:7b
+
+# Configure DWH Assistant to use containerized Ollama
+OLLAMA_BASE_URL=http://ollama:11434/v1
 ```
 
 **⚠️ Important:** For containers use **Docker hostnames** and **internal ports** (e.g. `qdrant-mcp-server:8000`), not localhost or host ports.

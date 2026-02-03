@@ -10,7 +10,7 @@ Architecture:
 - Orchestrator (this file) - AI query analyzer and response composer
 - Tool Manager - Manages all MCP client tools
 - MCP Tools - Standardized clients for MCP servers (Qdrant, MySQL, etc.)
-- MCP Servers - External containerized servers (mcp-server-qdrant, etc.)
+- MCP Servers - External containerized servers (qdrant-mcp-server, etc.)
 """
 
 import asyncio
@@ -18,7 +18,7 @@ import json
 import logging
 import os
 import yaml  # Přidáno pro načítání config.yaml
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
 
@@ -51,9 +51,12 @@ DEFAULT_INCLUDE_RAW_DATA = os.getenv('INCLUDE_RAW_DATA', 'false').lower() == 'tr
 @dataclass
 class AIAgentConfig:
     """Configuration for AI agents."""
+    provider: str  # 'openai', 'ollama', 'anthropic'
     model_name: str
     base_url: str
-    api_key: str
+    api_key: Optional[str] = None
+    embedding_model_key: Optional[str] = None  # Specific key for embedding model
+    embedding_base_url: Optional[str] = None  # Specific base URL for embedding model
     max_tokens: int = 2000
     temperature: float = 0.7
 
@@ -68,38 +71,53 @@ class QueryRequest(BaseModel):
 
 
 class DWHAssistantOrchestrator:
-    """
-    Simplified DWH Assistant orchestrator using clean architecture.
+    """Main orchestrator for DWH Assistant."""
     
-    Responsibilities:
-    1. Analyze user queries with AI
-    2. Select appropriate tools via Tool Manager
-    3. Execute operations through tools
-    4. Compose intelligent responses
-    """
-    
-    def __init__(self):
-        self.tool_manager: Optional[ToolManager] = None
-        self.ai_client: Optional[AsyncOpenAI] = None
-        self.embedding_client: Optional[AsyncOpenAI] = None
+    def __init__(self, config: AIAgentConfig):
+        self.config = config
+        
+        # Initialize AI client based on provider
+        if config.provider.lower() == 'openai':
+            from openai import AsyncOpenAI
+            self.client = AsyncOpenAI(
+                api_key=config.api_key,
+                base_url=config.base_url
+            )
+            # Use separate embedding configuration if provided
+            embedding_key = config.embedding_model_key or config.api_key
+            embedding_url = config.embedding_base_url or config.base_url
+            self.embedding_client = AsyncOpenAI(
+                api_key=embedding_key,
+                base_url=embedding_url
+            )
+        elif config.provider.lower() == 'ollama':
+            from openai import AsyncOpenAI
+            # Ollama uses OpenAI-compatible API
+            self.client = AsyncOpenAI(
+                api_key=config.api_key or "ollama",  # Ollama doesn't require real API key
+                base_url=config.base_url
+            )
+            # For embeddings, use separate configuration if provided
+            if config.embedding_model_key or config.embedding_base_url:
+                embedding_key = config.embedding_model_key or config.api_key or "ollama"
+                embedding_url = config.embedding_base_url or config.base_url
+                self.embedding_client = AsyncOpenAI(
+                    api_key=embedding_key,
+                    base_url=embedding_url
+                )
+            else:
+                self.embedding_client = self.client
+        else:
+            raise ValueError(f"Unsupported AI provider: {config.provider}")
+        
+        # Initialize tool manager with embedding client
+        self.tool_manager = ToolManager(embedding_client=self.embedding_client)
         self.exit_stack = AsyncExitStack()
-        self._initialized = False
         
-        # Načítání konfigurace z config.yaml
-        self.config = self._load_config()
+        # Load YAML configuration for system messages etc.
+        self.yaml_config = self._load_config()
         
-        # AI Agent configuration
-        self.ai_config = AIAgentConfig(
-            model_name=os.getenv('OPENAI_MODEL_NAME', os.getenv('OPENAI_MODEL', 'anthropic.claude-3-5-sonnet-20240620-v1:0')),
-            base_url=os.getenv('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
-            api_key=os.getenv('OPENAI_API_KEY')
-        )
-        
-        self.embedding_config = AIAgentConfig(
-            model_name=os.getenv('EMBEDDING_MODEL', 'text-embedding-3-small'),
-            base_url=os.getenv('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
-            api_key=os.getenv('OPENAI_API_KEY')
-        )
+        self.initialized = False
     
     def _load_config(self) -> Dict[str, Any]:
         """Načte konfiguraci z config.yaml souboru."""
@@ -121,34 +139,20 @@ class DWHAssistantOrchestrator:
         try:
             logger.info("🚀 Initializing DWH Assistant Orchestrator...")
             
-            # Initialize AI clients
-            if not self.ai_config.api_key:
-                logger.error("❌ Missing OPENAI_API_KEY")
+            # Validate configuration based on provider
+            if self.config.provider == 'openai' and not self.config.api_key:
+                logger.error("❌ Missing OPENAI_API_KEY for OpenAI provider")
                 return False
-            
-            self.ai_client = AsyncOpenAI(
-                api_key=self.ai_config.api_key,
-                base_url=self.ai_config.base_url
-            )
-            
-            self.embedding_client = AsyncOpenAI(
-                api_key=self.embedding_config.api_key,
-                base_url=self.embedding_config.base_url
-            )
             
             # Initialize tool manager with embedding client
-            self.tool_manager = ToolManager(embedding_client=self.embedding_client)
-            success = await self.tool_manager.initialize()
-            
-            if not success:
-                logger.error("❌ Failed to initialize tool manager")
-                return False
+            await self.tool_manager.initialize()
             
             # Register for cleanup
             await self.exit_stack.enter_async_context(self.tool_manager)
             
-            self._initialized = True
+            self.initialized = True
             logger.info("✅ DWH Assistant Orchestrator initialized successfully")
+            logger.info(f"🤖 Using LLM provider: {self.config.provider}")
             logger.info(f"📊 Available tools: {', '.join(self.tool_manager.get_available_tools())}")
             
             return True
@@ -175,7 +179,7 @@ class DWHAssistantOrchestrator:
         Returns:
             Structured response with results
         """
-        if not self._initialized:
+        if not self.initialized:
             return {
                 "success": False,
                 "error": "Orchestrator not initialized",
@@ -272,10 +276,14 @@ class DWHAssistantOrchestrator:
             Enhanced response with AI-composed answer
         """
         try:
+            logger.info(f"🤖 Composing response for query: {query}")
+            logger.info(f"🔍 Tool result structure: {json.dumps(tool_result, indent=2, ensure_ascii=False)[:1000]}")
+            
             # Extract relevant data from tool result
             search_results = tool_result.get("result", {})
             
             # Check if it's a search result with content
+            logger.info(f"🔍 Search results type: {type(search_results)}, has content: {'content' in search_results if isinstance(search_results, dict) else False}")
             if isinstance(search_results, dict) and "content" in search_results:
                 content = search_results.get("content", [])
                 if content and len(content) > 0:
@@ -307,7 +315,7 @@ class DWHAssistantOrchestrator:
                                     })
                                 
                                 # Použij system message z konfigurace
-                                system_message = self.config.get('llm_system_message', '')
+                                system_message = self.yaml_config.get('llm_system_message', '')
                                 
                                 # Připrav kontext pro AI agenta
                                 search_context = json.dumps(formatted_results, indent=2, ensure_ascii=False)
@@ -324,15 +332,28 @@ class DWHAssistantOrchestrator:
                                     }
                                 ]
                                 
-                                # Get AI response
-                                ai_response = await self.ai_client.chat.completions.create(
-                                    model=self.ai_config.model_name,
-                                    messages=messages,
-                                    max_tokens=self.ai_config.max_tokens,
-                                    temperature=self.ai_config.temperature
-                                )
-                                
-                                ai_answer = ai_response.choices[0].message.content
+                                # Get AI response with error handling
+                                try:
+                                    ai_response = await self.client.chat.completions.create(
+                                        model=self.config.model_name,
+                                        messages=messages,
+                                        max_tokens=self.config.max_tokens,
+                                        temperature=self.config.temperature
+                                    )
+                                    ai_answer = ai_response.choices[0].message.content
+                                    logger.info(f"🔍 AI Response content: '{ai_answer}' (length: {len(ai_answer) if ai_answer else 0})")
+                                except Exception as ai_error:
+                                    logger.error(f"❌ AI model error: {ai_error}")
+                                    # Fallback to simple search results summary
+                                    collection_name = parsed_data.get("collection", "unknown")
+                                    ai_answer = f"""## Nalezené informace k dotazu: {query}
+
+Nalezeno {len(formatted_results)} relevantních výsledků z kolekce '{collection_name}':
+
+""" + "\n\n".join([
+                                        f"**{i+1}. {result['file_name']} (strana {result['page_num']})**\n{result['text']}"
+                                        for i, result in enumerate(formatted_results[:3])
+                                    ])
                                 
                                 # Compose final response
                                 response = {
@@ -356,13 +377,16 @@ class DWHAssistantOrchestrator:
                                         "messages": messages
                                     }
                                 
+                                logger.info(f"✅ Returning AI response with answer length: {len(ai_answer)}")
                                 return response
                         
-                        except json.JSONDecodeError:
+                        except json.JSONDecodeError as json_error:
                             # If we can't parse as JSON, treat as direct text response
-                            logger.warning("⚠️ Could not parse tool result as JSON, using direct response")
+                            logger.warning(f"⚠️ Could not parse tool result as JSON: {json_error}")
+                            logger.warning(f"⚠️ Failed to parse content: {text_content[:200]}...")
             
             # Fallback: Non-search result or unparseable content
+            logger.warning("⚠️ Using fallback response - no answer field will be generated")
             return {
                 "success": True,
                 "query": query,
@@ -382,7 +406,7 @@ class DWHAssistantOrchestrator:
     
     async def get_tool_status(self) -> Dict[str, Any]:
         """Get status of all tools."""
-        if not self._initialized or not self.tool_manager:
+        if not self.initialized or not self.tool_manager:
             return {
                 "initialized": False,
                 "tools": {}
@@ -404,74 +428,150 @@ class DWHAssistantOrchestrator:
         }
 
 
+def create_ai_config() -> AIAgentConfig:
+    """Create AI configuration from environment variables."""
+    provider = os.getenv("LLM_PROVIDER", "openai").lower()
+    
+    if provider == "openai":
+        return AIAgentConfig(
+            provider=provider,
+            model_name=os.getenv("OPENAI_MODEL") or os.getenv("OPENAI_MODEL_NAME", "gpt-4"),
+            base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+            api_key=os.getenv("OPENAI_API_KEY"),
+            embedding_model_key=os.getenv("EMBEDDING_MODEL_KEY") or None,
+            embedding_base_url=os.getenv("EMBEDDING_BASE_URL") or None,
+            max_tokens=int(os.getenv("MAX_TOKENS", "2000")),
+            temperature=float(os.getenv("TEMPERATURE", "0.7"))
+        )
+    elif provider == "ollama":
+        return AIAgentConfig(
+            provider=provider,
+            model_name=os.getenv("OLLAMA_MODEL", "llama2"),
+            base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
+            api_key=os.getenv("OLLAMA_API_KEY"),  # Optional for Ollama
+            embedding_model_key=os.getenv("EMBEDDING_MODEL_KEY") or None,
+            embedding_base_url=os.getenv("EMBEDDING_BASE_URL") or None,
+            max_tokens=int(os.getenv("MAX_TOKENS", "2000")),
+            temperature=float(os.getenv("TEMPERATURE", "0.7"))
+        )
+    else:
+        raise ValueError(f"Unsupported LLM provider: {provider}")
+
+
 # Global orchestrator instance
-orchestrator = DWHAssistantOrchestrator()
+config = create_ai_config()
+orchestrator = DWHAssistantOrchestrator(config)
 
-# FastAPI app
-app = FastAPI(
-    title="DWH Assistant - Clean Architecture",
-    description="Simplified DWH Assistant using proper MCP client tools",
-    version="2.0.0"
-)
+# Base URL configuration for subfolder deployment (nginx proxy)
+BASE_URL_PREFIX = os.getenv('BASE_URL_PREFIX', '/dwh-assistant').rstrip('/')
 
-
-# Startup and shutdown events
-@app.on_event("startup")
-async def startup_event():
-    """Initialize orchestrator on startup."""
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan handler."""
+    # Startup
+    logger.info("🚀 Starting DWH Assistant application...")
     success = await orchestrator.initialize()
     if not success:
         logger.error("❌ Failed to initialize orchestrator")
         raise RuntimeError("Orchestrator initialization failed")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Cleanup on shutdown."""
+    
+    yield
+    
+    # Shutdown
+    logger.info("🔄 Shutting down DWH Assistant application...")
     await orchestrator.shutdown()
+
+# FastAPI app with base URL support and modern lifespan
+app = FastAPI(
+    title="DWH Assistant - Clean Architecture",
+    description="Simplified DWH Assistant using proper MCP client tools",
+    version="2.0.0",
+    docs_url=f"{BASE_URL_PREFIX}/docs" if BASE_URL_PREFIX else "/docs",
+    redoc_url=f"{BASE_URL_PREFIX}/redoc" if BASE_URL_PREFIX else "/redoc",
+    openapi_url=f"{BASE_URL_PREFIX}/openapi.json" if BASE_URL_PREFIX else "/openapi.json",
+    lifespan=lifespan
+)
+
+
+# Helper function for API routes with base URL support
+def api_route(path: str) -> str:
+    """Generate API route path with base URL prefix."""
+    return f"{BASE_URL_PREFIX}{path}" if BASE_URL_PREFIX else path
 
 
 # API Endpoints
-@app.get("/")
-async def root():
-    """Root endpoint with service information."""
+@app.get(api_route("/"))
+async def read_root():
+    """Root endpoint with basic info."""
     return {
-        "service": "DWH Assistant - Clean Architecture",
+        "message": "DWH Assistant - Clean Architecture",
         "version": "2.0.0",
         "status": "running",
-        "architecture": "Orchestrator -> Tool Manager -> MCP Tools -> MCP Servers",
+        "base_url": BASE_URL_PREFIX or "/",
+        "documentation": f"{BASE_URL_PREFIX}/docs" if BASE_URL_PREFIX else "/docs",
         "endpoints": {
-            "query": "POST /query - Main query processing",
-            "status": "GET /status - Orchestrator and tool status",
-            "tools": "GET /tools - Available tools information",
-            "servers": "GET /servers - Backward compatibility (maps to tools)",
-            "health": "GET /health - Health check",
-            "root": "GET / - This information"
-        },
-        "note": "This is the refactored version with clean architecture. /servers endpoint provided for backward compatibility."
+            "health": f"{BASE_URL_PREFIX}/health" if BASE_URL_PREFIX else "/health",
+            "query": f"{BASE_URL_PREFIX}/query" if BASE_URL_PREFIX else "/query",
+            "status": f"{BASE_URL_PREFIX}/status" if BASE_URL_PREFIX else "/status",
+            "tools": f"{BASE_URL_PREFIX}/tools" if BASE_URL_PREFIX else "/tools",
+            "servers": f"{BASE_URL_PREFIX}/servers" if BASE_URL_PREFIX else "/servers"
+        }
     }
 
 
+# Docker health check endpoint (without BASE_URL_PREFIX for compatibility)
 @app.get("/health")
+async def docker_health_check():
+    """Docker health check endpoint - always available without prefix."""
+    try:
+        if not orchestrator.tool_manager:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "unhealthy", "error": "Orchestrator not initialized"}
+            )
+        
+        return {
+            "status": "healthy",
+            "timestamp": __import__('datetime').datetime.now().isoformat(),
+            "base_url": BASE_URL_PREFIX or "/",
+            "note": f"Full health endpoint: {BASE_URL_PREFIX}/health" if BASE_URL_PREFIX else "Full health endpoint: /health"
+        }
+    except Exception as e:
+        logger.error(f"Docker health check failed: {e}")
+        return JSONResponse(
+            status_code=500,
+            content={"status": "unhealthy", "error": str(e)}
+        )
+
+
+@app.get(api_route("/health"))
 async def health_check():
     """Health check endpoint."""
     try:
-        if orchestrator._initialized:
-            return {
-                "status": "healthy",
-                "service": "dwh-assistant-orchestrator",
-                "version": "2.0.0"
-            }
-        else:
-            return {
-                "status": "initializing",
-                "service": "dwh-assistant-orchestrator"
-            }
+        # Check if orchestrator is initialized
+        if not orchestrator.tool_manager:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "unhealthy", "error": "Orchestrator not initialized"}
+            )
+        
+        # Get tool statuses
+        tool_statuses = orchestrator.tool_manager.get_all_tools_info()
+        
+        return {
+            "status": "healthy",
+            "timestamp": __import__('datetime').datetime.now().isoformat(),
+            "tools": tool_statuses
+        }
     except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Service unhealthy: {str(e)}")
+        logger.error(f"Health check failed: {e}")
+        return JSONResponse(
+            status_code=500,
+            content={"status": "unhealthy", "error": str(e)}
+        )
 
 
-@app.post("/query")
+@app.post(api_route("/query"))
 async def process_query(request: QueryRequest):
     """Main query processing endpoint."""
     try:
@@ -482,7 +582,7 @@ async def process_query(request: QueryRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/status")
+@app.get(api_route("/status"))
 async def get_status():
     """Get orchestrator and tool status."""
     try:
@@ -493,11 +593,11 @@ async def get_status():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/tools")
+@app.get(api_route("/tools"))
 async def get_tools():
     """Get available tools information."""
     try:
-        if not orchestrator._initialized:
+        if not orchestrator.initialized:
             return {"error": "Orchestrator not initialized"}
         
         tools_info = orchestrator.tool_manager.get_all_tools_info()
@@ -507,14 +607,14 @@ async def get_tools():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/servers")
+@app.get(api_route("/servers"))
 async def get_servers():
     """
     Compatibility endpoint for backward compatibility with original gateway.
     Maps tools to servers format.
     """
     try:
-        if not orchestrator._initialized:
+        if not orchestrator.initialized:
             return {"error": "Orchestrator not initialized"}
         
         # Convert tools info to servers format for backward compatibility
